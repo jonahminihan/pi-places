@@ -8,9 +8,9 @@ import { createBackup, restoreBackup } from '../src/backup.ts';
 import { claimNext, currentClaim } from '../src/claims.ts';
 import { createProject, createTask } from '../src/core.ts';
 import { openStore } from '../src/database.ts';
-import { jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
+import { setTrust, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
 import { projects } from '../src/projects.ts';
-import { parseRule, setTrust, trusted } from '../src/rules.ts';
+import { parseRule, trusted } from '../src/rules.ts';
 import { saveSettings, settings } from '../src/settings.ts';
 import { addComment, getTask, listComments } from '../src/tickets.ts';
 

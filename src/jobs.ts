@@ -9,7 +9,7 @@ import { readEvents } from './events.ts';
 import { promptMessage, type PromptTarget } from './prompt.ts';
 import { postWebhook } from './webhook.ts';
 import { runCommand } from './command.ts';
-import { rulesFor, signature } from './rules.ts';
+import { rulesFor, signature, type Rule } from './rules.ts';
 
 const leaseMs = 30_000;
 interface Lease { id: number; token: string }
@@ -77,6 +77,35 @@ function transition(store: Store, job: Job, state: State, outcome: string | null
   }
   recordEvent(store, { actor: 'Places', source: 'hook', ...origin, parentEventId: job.event_id }, job.projectid, job.taskid,
     `places:hook.${running ? 'started' : state === 'pending' ? 'retry_requested' : state}`, { ...summary, state: job.state }, { ...summary, state, outcome });
+}
+
+// Persist the stop decision in the same transaction as the Settings change.
+// A rapid re-enable must never revive work that a worker hasn't polled yet.
+export function stopJobs(store: Store, origin: Origin, projectId?: number,
+  shouldStop: (id: string, fingerprint: string) => boolean = () => true) {
+  if (!store.db.isTransaction) throw new Error('Stopping jobs requires a transaction');
+  const active = store.db.prepare(`${joined} WHERE j.state IN ('pending','leased','running')
+    AND (? IS NULL OR e.projectid=?)`).all(projectId ?? null, projectId ?? null);
+  for (const row of active) {
+    const job = row as unknown as Job;
+    if (!shouldStop(job.hook_id, job.signature)) continue;
+    if (job.state === 'running') {
+      store.db.prepare("UPDATE hook_runs SET cancel_requested=1,outcome='Stopping delivery' WHERE id=?").run(job.id);
+    } else transition(store, job, 'canceled', 'Automation disabled, changed or revoked', Date.now(), origin);
+  }
+}
+
+export function setTrust(store: Store, projectId: number, rule: Rule, approve: boolean,
+  origin: Origin = { actor: 'user', source: 'settings' }) {
+  transaction(store.db, () => {
+    const fingerprint = signature(rule);
+    if (approve) store.db.prepare(`INSERT INTO hook_trust VALUES (?,?,?,?) ON CONFLICT(projectid,hook_id)
+      DO UPDATE SET signature=excluded.signature, approved_at=excluded.approved_at`)
+      .run(projectId, rule.id, fingerprint, Date.now());
+    else store.db.prepare('DELETE FROM hook_trust WHERE projectid=? AND hook_id=? AND signature=?')
+      .run(projectId, rule.id, fingerprint);
+    stopJobs(store, origin, projectId, (id, hash) => id === rule.id && (approve ? hash !== fingerprint : hash === fingerprint));
+  });
 }
 
 // A restored snapshot cannot know which effects occurred after backup. Never

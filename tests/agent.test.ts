@@ -12,9 +12,9 @@ import { claimNext, currentClaim } from '../src/claims.ts';
 import { createProject, createTask } from '../src/core.ts';
 import { openStore } from '../src/database.ts';
 import { readEvents } from '../src/events.ts';
-import { controlJob, deliverAgent, jobDetails, reserveNotification } from '../src/jobs.ts';
+import { controlJob, deliverAgent, jobDetails, reserveNotification, setTrust } from '../src/jobs.ts';
 import { projects } from '../src/projects.ts';
-import { parseRule, setTrust } from '../src/rules.ts';
+import { parseRule } from '../src/rules.ts';
 import { saveSettings, settings } from '../src/settings.ts';
 import { getTask, listComments, updateTask } from '../src/tickets.ts';
 
@@ -169,7 +169,10 @@ test('cross-session cancellation and revoked trust discard staged changes and re
       return new Promise<string>(() => {});
     });
     if (cancel) controlJob(b, 1, 1, 'cancel', actor);
-    else setTrust(b, 1, rule, false);
+    else {
+      setTrust(b, 1, rule, false);
+      setTrust(b, 1, rule, true); // Re-approval must not undo the stop request.
+    }
     await worker;
     assert.equal(currentClaim(a, id), undefined);
     assert.equal(jobs().at(-1)?.state, 'canceled');

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -138,6 +138,14 @@ test('rule editor, dry runs, job details, approval gates and loopback delivery i
     await pi.waitFor('prompt approval row', s => s.includes('› prompt · review · on · needs approval'));
     pi.key('enter');
     await pi.waitFor('model cost warning', s => s.includes('Review prompt · may spend tokens and run tools'));
+    writeFileSync(join(pi.home, 'prompts', 'review.md'), 'Changed during review');
+    pi.key('tab');
+    pi.send('TRUST');
+    pi.key('ctrl+s');
+    await pi.waitFor('reject stale approval', s => s.includes('Rule or template changed'));
+    assert.equal(store.db.prepare("SELECT count(*) AS n FROM hook_trust WHERE hook_id='review'").get().n, 0);
+    pi.key('escape', 'y', 'r', 'enter');
+    await pi.waitFor('fresh prompt review', s => s.includes('Changed during review'));
     pi.key('tab');
     pi.send('TRUST');
     pi.key('ctrl+s');
@@ -163,5 +171,14 @@ test('rule editor, dry runs, job details, approval gates and loopback delivery i
     createTask(store, 'WH', { name: 'Unready', ready: false, status: 'todo' }, actor);
     await pi.waitFor('agent claim gate', () => store.db.prepare("SELECT state FROM hook_runs WHERE action='agent'").get()?.state === 'canceled');
     assert.equal(store.db.prepare('SELECT count(*) AS n FROM claims').get().n, 0);
+
+    const malformed = settings(store);
+    malformed.root.automation.enabled = 'false';
+    writeFileSync(malformed.file, JSON.stringify(malformed.root));
+    pi.key('g', 'down', 'enter');
+    await pi.waitFor('string false is off', s => s.includes('Automation enabled: false'));
+    pi.key('ctrl+s');
+    await pi.waitFor('preferences saved', s => s.includes('Settings saved') && s.includes('Global defaults'));
+    assert.equal(settings(store).root.automation.enabled, false);
   } finally { store.db.close(); }
 });

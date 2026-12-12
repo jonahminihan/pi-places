@@ -59,7 +59,8 @@ export function parseRule(raw: unknown, home?: string): Rule | undefined {
   if ('properties' in when) {
     if (!object(when.properties)) return;
     for (const spec of Object.values(when.properties)) {
-      if (!choices(spec).length || choices(spec).some(v => v !== null && !['string','number','boolean'].includes(typeof v))) return;
+      if (!choices(spec).length || choices(spec).some(v => v !== null && typeof v !== 'boolean' &&
+          typeof v !== 'string' && !Number.isFinite(v))) return;
     }
   }
   return prompt ? { ...raw as Rule, action: prompt } : raw as Rule;
@@ -86,14 +87,6 @@ export function signature(rule: Rule) {
 export function trusted(store: Store, projectId: number, rule: Rule) {
   return rule.action.type === 'notify' || !!store.db.prepare('SELECT 1 FROM hook_trust WHERE projectid=? AND hook_id=? AND signature=?')
     .get(projectId, rule.id, signature(rule));
-}
-
-export function setTrust(store: Store, projectId: number, rule: Rule, approve: boolean) {
-  if (approve) store.db.prepare(`INSERT INTO hook_trust VALUES (?,?,?,?) ON CONFLICT(projectid,hook_id)
-    DO UPDATE SET signature=excluded.signature, approved_at=excluded.approved_at`)
-    .run(projectId, rule.id, signature(rule), Date.now());
-  else store.db.prepare('DELETE FROM hook_trust WHERE projectid=? AND hook_id=? AND signature=?')
-    .run(projectId, rule.id, signature(rule));
 }
 
 export function rulesFor(store: Store, projectId: number): Rule[] {

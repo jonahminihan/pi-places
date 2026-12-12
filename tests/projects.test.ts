@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -61,8 +61,34 @@ test('settings preserve external keys and detect stale files; defaults only affe
   createProject(store, { key: 'Z', name: 'Zulu' }, origin);
   assert.equal(settings(store, project).config.initialStatus, 'backlog');
   assert.equal(settings(store, projects(store)[1]).config.initialStatus, 'review');
-  writeFileSync(initial.file, '{not-json');
-  assert.throws(() => settings(store), /config.json.*SyntaxError/);
+  writeFileSync(initial.file, 'private-value');
+  assert.throws(() => settings(store), error => {
+    assert.match(String(error), /config.json.*SyntaxError/);
+    assert.doesNotMatch(String(error), /private-value/);
+    return true;
+  });
+});
+
+test('documented global and project files work without changing existing statuses; malformed hook containers are diagnosed', async t => {
+  const { store, project } = await fixture(t);
+  const guide = readFileSync(new URL('../docs/configuration.md', import.meta.url), 'utf8');
+  const [global, local] = Array.from(guide.matchAll(/```json\r?\n([\s\S]*?)```/g), match => JSON.parse(match[1]));
+  writeFileSync(settings(store).file, JSON.stringify(global));
+  createProject(store, { key: 'DOC', name: 'Documentation' }, origin);
+  const doc = projects(store).find(p => p.key === 'DOC')!;
+  assert.deepEqual(settings(store, doc).config, global.defaults);
+  assert.notDeepEqual(settings(store, project).config, global.defaults);
+  const edit = settings(store, doc);
+  saveSettings(store, edit, local);
+  const ticket = createTask(store, 'DOC', { name: 'Verify', ready: true }, origin);
+  const task = getTask(store, ticket.id);
+  assert.equal(task.status, 'todo');
+  assert.equal(task.properties.priority, 'low');
+  assert.ok(claimNext(store, 'DOC', origin));
+  for (const hooks of [{}, [null]]) {
+    writeFileSync(edit.file, JSON.stringify({ ...local, hooks }));
+    assert.throws(() => settings(store, doc), /config.json: .*hook/);
+  }
 });
 
 test('status migration checks counts and references, preserves archive state and survives a pause between steps', async t => {

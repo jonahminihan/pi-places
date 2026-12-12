@@ -1,9 +1,10 @@
 import { definitionText, ruleEditor, type Inspect } from './rules.ts';
 import type { WorkflowConfig } from '../config.ts';
-import { notificationRule, parseRule, setTrust, trusted } from '../rules.ts';
+import { setTrust } from '../jobs.ts';
+import { notificationRule, parseRule, signature, trusted } from '../rules.ts';
 import type { Store } from '../database.ts';
 import type { Origin } from '../core.ts';
-import { emptyStatus, saveSettings, statusCount, type Settings } from '../settings.ts';
+import { emptyStatus, saveSettings, settings, statusCount, type Settings } from '../settings.ts';
 import { fieldForm, form, preferenceForm, workflowForm, type Form } from './forms.ts';
 
 export interface Row {
@@ -28,7 +29,7 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
   const rows: Row[] = [
     { text: `Workflow · initial: ${c.initialStatus}`, open: () => ui.form(workflowForm(c, save)) },
     { text: project ? 'Board preferences' : 'Board & automation defaults',
-      open: () => ui.form(preferenceForm(c, project ? undefined : !!edit.root.automation?.enabled, save)) },
+      open: () => ui.form(preferenceForm(c, project ? undefined : edit.root.automation?.enabled === true, save)) },
   ];
   c.statuses.forEach((s, i) => {
     const count = statusCount(store, project, s.id);
@@ -97,7 +98,13 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
           rule.action.type === 'webhook' ? 'Review webhook · sends full event data' : 'Review command · runs as you';
         const preview = definitionText(rule);
         const change = () => {
-          setTrust(store, project.id, rule, !approved);
+          if (!approved) {
+            const fresh = parseRule(hook, store.home);
+            if (!fresh || signature(fresh) !== signature(rule) || settings(store, project).original !== edit.original) {
+              throw new Error('Rule or template changed. Cancel, refresh and review again.');
+            }
+          }
+          setTrust(store, project.id, rule, !approved, origin);
           ui.saved(approved ? 'Trust revoked' : 'Definition approved');
         };
         rows.push({ ...controls, toggle, text: `${rule.action.type} · ${rule.id} · ${hook.enabled === true ? 'on' : 'off'} · ${approved ? 'trusted' : 'needs approval'}`,

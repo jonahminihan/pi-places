@@ -8,9 +8,9 @@ import test, { type TestContext } from 'node:test';
 import { createProject, createTask } from '../src/core.ts';
 import { openStore, transaction } from '../src/database.ts';
 import { type DeliveredEvent, eventCursor, latestEvent, readEvents } from '../src/events.ts';
-import { controlJob, deliverAction, deliverNext, deliverPrompt, finishNotification, jobDetails, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
+import { setTrust, controlJob, deliverAction, deliverNext, deliverPrompt, finishNotification, jobDetails, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
 import { projects } from '../src/projects.ts';
-import { dryRun, enqueueMatches, notificationRule, parseRule, setTrust } from '../src/rules.ts';
+import { dryRun, enqueueMatches, notificationRule, parseRule } from '../src/rules.ts';
 import { saveSettings, settings } from '../src/settings.ts';
 import { updateTask } from '../src/tickets.ts';
 
@@ -151,17 +151,23 @@ test('new worker drains durable work after restart; notifier failure is redacted
 test('disabled, changed and invalid rules cancel queued delivery without a side effect', async t => {
   const { a, b, project, enable, move, create, jobs } = await setup(t);
   enable();
-  move(create()); move(create()); move(create());
-  const noDelivery = () => assert.fail('canceled notification delivered');
+  move(create()); move(create());
+  const lease = reserveNotification(b)!;
+  let sent = 0;
   enable(false);
-  deliverNext(b, noDelivery);
-  enable();
+  enable(); // A worker never observed the disabled config on disk.
+  assert.throws(() => startNotification(b, lease), /lease/);
+  deliverNext(b, () => sent++);
+  move(create());
   const edit = settings(a, project);
   saveSettings(a, edit, { ...edit.config, hooks: [{ ...rule, when: { to: 'review' } }] });
-  deliverNext(b, noDelivery);
+  saveSettings(a, settings(a, project), edit.config);
+  deliverNext(b, () => sent++);
+  move(create());
   writeFileSync(edit.file, '{malformed');
-  deliverNext(b, noDelivery);
-  assert.deepEqual(jobs().map(j => j.state), ['canceled','canceled','canceled']);
+  deliverNext(b, () => sent++);
+  assert.equal(sent, 0);
+  assert.deepEqual(jobs().map(j => j.state), ['canceled','canceled','canceled','canceled']);
 });
 
 test('expired reservations can be reclaimed but interrupted delivery is ambiguous and never automatically repeated', async t => {
@@ -229,6 +235,21 @@ test('prompts require approval and both origin IDs, use follow-up while busy and
   deliverPrompt(a, target);
   assert.deepEqual(sent[1][1], { expandPromptTemplates: false });
   assert.doesNotMatch(JSON.stringify([jobs(), readEvents(a, 0)]), /\/inspect/);
+});
+
+test('revocation cancels pending prompts even when reapproved before the next poll', async t => {
+  const { a, b, configure, target, sent, move, create, jobs } = await prompts(t);
+  const hook = configure({ text: 'Review {{ticket}}' });
+  setTrust(a, 1, hook, true);
+  move(create());
+  setTrust(b, 1, hook, false);
+  setTrust(b, 1, hook, true);
+  deliverPrompt(a, target);
+  assert.equal(sent.length, 0);
+  assert.equal(jobs()[0].state, 'canceled');
+  move(create());
+  deliverPrompt(a, target);
+  assert.equal(sent.length, 1);
 });
 
 test('prompt failures are visible, redacted and never fall back to another Pi session', async t => {
@@ -374,6 +395,31 @@ test('webhook validators reject unsafe URLs, inline credentials and unbounded re
   for (const extra of [{ bearerEnv: 'PATH' }, { token: 'secret' }, { retries: 4 }, { timeoutMs: 0 }]) {
     assert.equal(parseRule({ ...rule, action: { ...valid, ...extra } }), undefined);
   }
+});
+
+test('receiver applies an effect then loses its response; a retry can deduplicate by key', async t => {
+  const effects = new Set<string>();
+  const keys: string[] = [];
+  const { a, configure, send, create, move, jobs } = await webhooks(t, (req, res) => {
+    req.resume();
+    const key = String(req.headers['idempotency-key']);
+    keys.push(key);
+    if (!effects.has(key)) {
+      effects.add(key); // The receiver committed, but Places never gets its acknowledgement.
+      res.destroy();
+    } else res.writeHead(204).end();
+  });
+  setTrust(a, 1, configure(), true);
+  move(create());
+  await send();
+  assert.equal(effects.size, 1);
+  assert.equal(jobs()[0].state, 'pending');
+  a.db.exec('UPDATE hook_runs SET available_at=0');
+  await send();
+  const expected = `places:${jobs()[0].event_id}:ready`;
+  assert.deepEqual(keys, [expected, expected]);
+  assert.equal(effects.size, 1);
+  assert.equal(jobs()[0].state, 'completed');
 });
 
 test('trusted webhook posts JSON, retries with stable identity and never logs bearer or response data', async t => {

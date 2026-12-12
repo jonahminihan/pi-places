@@ -7,7 +7,7 @@ Automation is off by default. The built-in `notify` rule displays a local Pi not
 1. Select a project. In `/places settings`, choose **+ Notify on status change**, set ID `review-needed`, choose the review status ID with ←/→, then Ctrl+S. Enter on an existing notification toggles it with confirmation; `d` removes it.
 2. Press `g` for Global defaults, select **Board & automation defaults**, set **Automation enabled** to `true`, then save. This global switch applies to all projects, including already configured rules. Review them before enabling it.
 3. Move an existing ticket into review. One active interactive Pi session receives the notice. All sessions can see the job outcome in `/places activity`. Press `j` to switch between events and jobs. Creating a ticket directly in review does not match this rule.
-4. Disable automation globally to stop future matching and prevent pending work from starting while disabled. Disabling cannot undo completed actions. To disable a single rule set its `enabled` to false.
+4. To stop all configured automation, set **Automation enabled** to `false` in Global defaults and save. To stop one rule, highlight it in project Settings and press `t` to disable it.
 
 Equivalent JSON inside `~/.places/projects/<numeric-id>/config.json` (merge the `hooks` array, don't replace other settings):
 
@@ -39,6 +39,14 @@ Open project Settings (`/places settings`; `g` switches scope). The global switc
 | `Enter` | Review or revoke approval, or toggle a notification. Enabling is separate from approval. |
 
 Dry runs inspect up to **100 recent events of the chosen type in this project**. They use the same filters and recursion checks as live matching, but ignore the switches and trust gates so you can test disabled drafts. The preview shows those gates separately, matching event IDs and ticket keys, and the resolved definition. No jobs are created, no credentials resolved, no ticket claims acquired and no actions dispatched. Previously queued work can still run independently. A match is not a guarantee of delivery: ticket readiness, session routing, workspace, provider and network availability are checked at execution time. If there are no example events yet, leave the rule disabled and make a representative change on a test ticket, then preview again.
+
+## Stop work safely
+
+Use **Settings** for an immediate stop. Saving the global switch as `false` cancels queued and reserved jobs across all projects and requests cancellation of running work. Disabling, removing or changing one rule applies that stop to its superseded jobs only. Revoking approval does the same for the approved definition. Re-enabling or reapproving before the next poll does **not** revive canceled work. Check Activity → Jobs for final outcomes. A Markdown template or project file changed during the approval dialog must be refreshed and reviewed again.
+
+Direct file edits are different: workers recheck global enablement and the approved definition before delivery and while monitoring longer jobs, but do not watch every intermediate filesystem change. A brief off/on change made outside Settings can go unnoticed. Do not use it as an emergency stop.
+
+Cancellation cannot recall submitted prompts, undo an external effect, guarantee that a provider stops billing, or disable independent third-party `pi.events` listeners. Inspect actual effects before retrying. Closing the last interactive Pi stops workers but does not clear queued jobs; disable automation in Settings first if they should not run on restart.
 
 ## Matching
 

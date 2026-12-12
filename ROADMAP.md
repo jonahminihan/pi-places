@@ -74,7 +74,7 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] Creation emits `places:task.created`, not a synthetic status change. Hooks can explicitly subscribe to creation. Same-status edits, reorders, canceled moves and rolled-back transactions must not trigger status jobs.
 - [x] Define validated named rules with enablement, event, from/to, readiness, actor/source and property filters, action settings, timeouts and retry policy. Add Settings controls, rule previews and dry runs.
 - [x] Persist matching jobs with unique event/hook identity, leases, attempts, originating runtime, outcomes and redacted logs. Atomically claim work across running Pi instances, recover expired leases, handle ambiguous outcomes and support idempotency keys. No standalone worker: pending work waits when no eligible Pi runtime is running.
-- [ ] Ship automation off by default. Require explicit trust for executable or outbound actions and changed definitions. Keep secrets out of configs/logs, treat tickets as untrusted data, constrain concurrency, prevent recursive chains and provide stop/cancel controls. Hook failures never undo a ticket move.
+- [x] Ship automation off by default. Require explicit trust for executable or outbound actions and changed definitions. Keep secrets out of configs/logs, treat tickets as untrusted data, constrain concurrency, prevent recursive chains and provide stop/cancel controls. Hook failures never undo a ticket move.
 - [x] **Notification hooks:** opt-in JSON and Settings rules, committed event matching, job history, pending cancellation and confirmed manual retry. Verified three concurrent Rex sessions see one event each and execute one notification.
 - [x] **Extension events:** document and test `pi.events.on` listeners with typed payloads, local versus remote delivery and cleanup.
 - [x] **Command hooks:** executable plus argument array, JSON stdin and documented environment variables. No shell interpolation of ticket data. Include PowerShell and cross-platform examples.
@@ -84,19 +84,19 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] **HTTP webhooks:** opt-in destinations, JSON events, secret references, timeouts, bounded retries and idempotency headers. Include a local receiver example.
 - [ ] Live background-agent trial after approval. Offline tests use real in-memory SDK sessions and scripted model streams. The first version serializes agents and stages one approved file per job; evaluate automatic worktrees before enabling parallel agents.
 - [x] Activity page: show event history, queued/running/failed jobs, agent progress, redacted output, cancel and manual retry. Surface pending jobs after restart.
-- [ ] Test three Pi sessions receiving one event but only one claiming each job, failure after an external side effect, restart, offline sessions, loops, timeouts, cancellation and untrusted configs.
+- [x] Test three Pi sessions receiving one event but only one claiming each job, failure after an external side effect, restart, offline sessions, loops, timeouts, cancellation and untrusted configs.
 
 ## 6. Documentation and release checks
 
 Documentation ships with each feature, not just at the end.
 
 - [x] `README.md`: installation, quick start for manual users, page navigation, keyboard shortcuts, skills, data location, upgrades, consistent SQLite backup/restore and uninstall.
-- [ ] `docs/configuration.md`: annotated global/project examples, precedence, optional directories, stable keys, workflow roles, status migrations, field types, validation and troubleshooting.
-- [ ] `docs/automation.md`: step-by-step opt-in, rule reference, filter matching, templates, trust, dry runs, job routing, retries, cost limits, logging, cancellation, recovery and disabling automation. Explain what happens when Pi closes and why external actions are not exactly-once.
+- [x] `docs/configuration.md`: annotated global/project examples, precedence, optional directories, stable keys, workflow roles, status migrations, field types, validation and troubleshooting.
+- [x] `docs/automation.md`: step-by-step opt-in, rule reference, filter matching, templates, trust, dry runs, job routing, retries, cost limits, logging, cancellation, recovery and disabling automation. Explain what happens when Pi closes and why external actions are not exactly-once.
 - [x] `docs/events.md`: event catalog, payload examples, ordering/scope, extension listener tutorial and deduplication guidance.
 - [x] `examples/`: safe-by-default recipes for each option, human-directed implementation/review instructions and a runnable offline pipeline with dependency gates, staged edits, failure recovery, independent review and human handoffs.
 - [ ] Evaluate automatic implementation → review transitions separately. The verified pipeline automates each stage but requires explicit status moves; no automatic acceptance or merge.
-- [ ] Validate examples against the actual schemas. Run the manual workflow with automation disabled, then exercise all five integration paths in a temporary project. Smoke-test in Rex and two simultaneous Pi sessions.
+- [x] Validate examples against the actual schemas. Run the manual workflow with automation disabled, then exercise all five integration paths in a temporary project. Smoke-test in Rex and two simultaneous Pi sessions. Offline release checks use a recording prompt sender, scripted agent and loopback HTTP; live trials remain separate.
 
 ## Deferred
 

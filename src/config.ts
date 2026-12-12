@@ -70,7 +70,10 @@ export function parseConfig(text: string, path: string) {
   try {
     return JSON.parse(text);
   } catch (error) {
-    throw new Error(`${path}: ${error}`);
+    // V8 may quote configuration content in its SyntaxError. Keep the location,
+    // never the source snippet (it can contain command arguments or credentials).
+    const location = String(error).match(/line \d+ column \d+|position \d+/g)?.join(', ');
+    throw new Error(`${path}: SyntaxError: invalid JSON${location ? ` at ${location}` : ''}`);
   }
 }
 
@@ -104,7 +107,9 @@ export function validate(config: WorkflowConfig, file: string) {
   for (const id of [roles?.working, roles?.review]) {
     if (id && !validId(id)) throw new Error(`${file}: unknown workflow status ${id}`);
   }
+  if (config.hooks !== undefined && !Array.isArray(config.hooks)) throw new Error(`${file}: hooks must be an array`);
   for (const hook of config.hooks ?? []) {
+    if (!hook || typeof hook !== 'object' || Array.isArray(hook)) throw new Error(`${file}: each hook must be an object`);
     for (const ref of [hook.when?.from, hook.when?.to]) {
       if (ref && !(Array.isArray(ref) ? ref : [ref]).every(validId)) throw new Error(`${file}: unknown status in hook`);
     }

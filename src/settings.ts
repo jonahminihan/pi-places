@@ -3,6 +3,8 @@ import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseConfig, projectConfig, validate, type WorkflowConfig } from './config.ts';
 import { recordEvent, type Origin } from './core.ts';
+import { stopJobs } from './jobs.ts';
+import { parseRule, signature } from './rules.ts';
 import { migrateStatus } from './tickets.ts';
 import { type Store, transaction } from './database.ts';
 import type { Project } from './projects.ts';
@@ -44,7 +46,18 @@ export function saveSettings(store: Store, edit: Settings, config: WorkflowConfi
           throw new Error(`Move tickets out of ${id} before removing it`);
         }
       }
+      if (!edit.project && automation === false) stopJobs(store, origin);
       if (edit.project) {
+        if (JSON.stringify(edit.config.hooks) !== JSON.stringify(config.hooks)) {
+          const enabled = new Map<string, string>();
+          for (const hook of config.hooks ?? []) {
+            const rule = parseRule(hook, store.home);
+            if (!rule) continue;
+            if (enabled.has(rule.id)) throw new Error(`Duplicate active rule: ${rule.id}`);
+            enabled.set(rule.id, signature(rule));
+          }
+          stopJobs(store, origin, edit.project.id, (id, hash) => enabled.get(id) !== hash);
+        }
         // Report changed section names, never raw actions, prompts or secret references.
         const old = edit.config as Record<string, unknown>, next = config as Record<string, unknown>;
         const sections = [...new Set([...Object.keys(old), ...Object.keys(next)])]

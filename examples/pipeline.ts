@@ -8,9 +8,9 @@ import { createProject, createTask } from '../src/core.ts';
 import { currentClaim } from '../src/claims.ts';
 import { openStore } from '../src/database.ts';
 import { changeDependency } from '../src/dependencies.ts';
-import { controlJob, deliverAgent, jobHistory } from '../src/jobs.ts';
+import { controlJob, deliverAgent, jobHistory, setTrust } from '../src/jobs.ts';
 import { projects } from '../src/projects.ts';
-import { parseRule, setTrust } from '../src/rules.ts';
+import { parseRule } from '../src/rules.ts';
 import { saveSettings, settings } from '../src/settings.ts';
 import { getTask, listComments, updateTask } from '../src/tickets.ts';
 
