@@ -1,0 +1,25 @@
+# Terminal integration tests
+
+Run `npm run test:e2e` from the repository root. This opt-in smoke test uses real interactive Pi in a separate Rex terminal, not a simulated renderer. No npm dependencies, Rex client Remote Control, agent skill installation, or model prompts are needed. Tested on Windows with Node 26, Pi 1.10.0 and Rex 1.0.2-preview.3 (API 41).
+
+## Prerequisites
+
+- Run on the local machine with `rex` on PATH and its **local** server already running. Check `rex version` and `rex whoami`. Don't point the CLI at a remote host: the test uses local paths.
+- Pi's installer normally provides `~/.pi/agent/bin/pi-launcher.js`. For a different installation, set `PLACES_PI_LAUNCHER` to the absolute path of Pi's JavaScript CLI entry point, not a `.cmd` or shell wrapper.
+- The smoke test checks Pi's built-in English `/settings` menu, not the Places UI. If Pi changes its startup or settings text, check the last live frame in the failure before changing the assertions.
+
+## How it works
+
+`tests/e2e/rex.mjs` creates a unique temporary workspace with separate Pi config and `PLACES_HOME`. Pi starts offline with ephemeral sessions and automatic extension, tool and context loading disabled. Offline suppresses startup network checks; it is not a network sandbox. Only send known local commands and keys. Don't pass secrets with Rex `--env`, which persists values with the terminal.
+
+1. `rex new --json --shell=none` starts Node and Pi directly, without switching the visible client. Every input and screen request explicitly targets **both** returned session and block IDs. Never fall back to the current pane.
+2. `rex send` enters literal text, `rex send-key` drives the TUI. Wait for the intended state before each action. The test checks the command, navigation, selection across a 120×40 → 80×24 resize, and Escape back to the editor.
+3. `rex block call ... format` with `area.from = {"tag":"active","x":0,"y":0}` reads just the live screen. `rex capture` includes scrollback, so it can match an already closed dialog. For visual diagnostics, capture the test block with `--format=html` or `--format=vt` while it's running.
+4. `rex block call ... resize` requests rows and columns on the unattached test block. Check both the re-rendered text and `size`. Don't attach a client to a running test: client ownership can defer resizing.
+5. Node test teardown kills only the newly created session and removes its temporary directory, including after assertion failures. If interrupted externally, verify the test workspace and IDs before manually closing any orphan. Never restart the server to clean up a test.
+
+## Extending coverage
+
+Pass `startPi(t, { extension: absoluteEntryPath })` to load only the extension under test. Wait for a Places-specific readiness marker before sending `/places`. Add tests for navigation between pages, form validation, pickup/drop and cancellation, and the completed-ticket dialog. Pair frame checks with assertions against the temporary database. Use separate render tests for many dimensions and manual Rex checks for fonts, flicker and perceived responsiveness. Consider a separate PTY plus emulator backend only for environments without Rex.
+
+References: [Rex agents](https://www.superlogical.com/rex/docs/automate/agent-skill), `rex skill show`, `rex block call --help`, `rex api describe com.superlogical.terminal.format`, `rex api describe com.superlogical.terminal.resize`.

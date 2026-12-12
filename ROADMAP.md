@@ -8,6 +8,8 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 
 - [x] Initialize the Git repository on `main`.
 - [x] Record the agreed scope and acceptance checks.
+- [x] Prove real Pi terminal testing via Rex: isolated session, keyboard input, live screen checks, resize and cleanup. See [testing guide](docs/testing.md) and `npm run test:e2e`.
+- [ ] Honor `PLACES_HOME` for isolated test data and exercise the actual `/places` extension through the Rex harness.
 - [ ] Scaffold a TypeScript Pi package with extension and skills, test and typecheck scripts, and local install/reload instructions. Verify the actual Pi runtime supports `node:sqlite`.
 
 ## 1. Shared core and SQLite
