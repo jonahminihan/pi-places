@@ -4,33 +4,13 @@ import { createProject, type Origin } from '../core.ts';
 import type { Store } from '../database.ts';
 import { type Project, projects, resolveProject, updateProject } from '../projects.ts';
 import { settings } from '../settings.ts';
-import { type Form, form, projectForm } from './forms.ts';
+import { type Form, form, projectForm, controlValue, prepareForm } from './forms.ts';
+import { createBoard } from './board.ts';
+import { clean } from './cards.ts';
 import { type Row, settingsRows } from './settings.ts';
 
 export const pages = ['Board', 'Projects', 'Activity', 'Settings'] as const;
 export type Page = typeof pages[number];
-const clean = (text: string) => text.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
-
-function boardRows(store: Store, project: Project): Row[] {
-  const { config } = settings(store, project);
-  const columns = new Map(config.statuses.map(s => [s.id, s.label ?? s.id]));
-  const counts = store.db.prepare(`SELECT status, count(*) AS n FROM tasks WHERE projectid=? AND archived_at IS NULL GROUP BY status`).all(project.id);
-  for (const { status } of counts) if (!columns.has(String(status))) columns.set(String(status), `Unknown: ${status}`);
-  const rows: Row[] = [];
-  for (const [id, label] of columns) {
-    const completed = config.workflow?.completed.includes(id);
-    const total = Number(counts.find(r => r.status === id)?.n ?? 0);
-    rows.push({ text: `${label}  ·  ${completed && total > 20 ? '20 of ' : ''}${total}` });
-    const tasks = store.db.prepare(`SELECT name, number, ready, blocked FROM tasks WHERE projectid=? AND status=? AND archived_at IS NULL
-      ORDER BY ${completed ? 'status_entered_at DESC, id DESC LIMIT 20' : 'position, id'}`).all(project.id, id);
-    for (const t of tasks) {
-      const key = config.board?.showIds === false ? '' : `${project.key}-${t.number} `;
-      const ready = config.board?.showReady !== false && t.ready ? '● ' : '';
-      rows.push({ text: `   ${t.blocked ? '⚠ BLOCKED ' : ''}${ready}${key}${t.name}` });
-    }
-  }
-  return rows;
-}
 
 export async function showPlaces(ctx: ExtensionContext, store: Store, initialPage: Page, explicit: number | undefined,
   selected: (project: Project | undefined, override: number | undefined) => void) {
@@ -52,7 +32,9 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
     const index = () => positions.get(location()) ?? 0;
     function move(to: number) { positions.set(location(), Math.max(0, Math.min(rows.length - 1, to))); }
     const confirm = (question: string, action: () => void) => { confirmation = { question, action }; };
-    const open = (value: Form) => { dialog = value; };
+    const open = (value: Form) => { dialog = prepareForm(value, tui, theme); };
+    const boards = new Map<number, ReturnType<typeof createBoard>>();
+    let board: ReturnType<typeof createBoard> | undefined;
     function saved(note: string, delta = 0) {
       dialog = undefined;
       message = note;
@@ -83,6 +65,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
     function reload() {
       rows = [];
       error = '';
+      board = undefined;
       try {
         const all = projects(store);
         active = resolveProject(all, ctx.cwd, explicit);
@@ -111,11 +94,30 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
             WHERE e.projectid=? ORDER BY e.id DESC LIMIT 100`).all(active.id).map(e => ({
             text: `${new Date(Number(e.created_at)).toLocaleString()}  ${e.actor}  ${String(e.type).replace('places:', '')}${e.number ? ` · ${active!.key}-${e.number}` : ''}`,
           }));
-        } else rows = boardRows(store, active);
+        } else {
+          const view = boards.get(active.id) ?? createBoard(store, active, origin, { open, confirm, saved });
+          view.refresh();
+          boards.set(active.id, view);
+          board = view;
+        }
         move(index());
       } catch (err) { error = String(err); }
     }
+    const revision = () => store.db.prepare('PRAGMA data_version').get()?.data_version;
+    let seen = revision();
     reload();
+    const timer = setInterval(() => {
+      if (!store.db.isOpen) { clearInterval(timer); return; }
+      if (page !== 'Board' || dialog || confirmation || board?.moving()) return;
+      try {
+        const next = revision();
+        if (next === seen) return;
+        seen = next;
+        reload();
+      } catch (e) { error = String(e); }
+      tui.requestRender();
+    }, 600);
+    timer.unref();
 
     function handle(data: string) {
       const cancel = keys.matches(data, 'tui.select.cancel');
@@ -131,20 +133,31 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
       if (dialog) {
         const current = dialog;
         error = '';
+        const control = current.controls[current.index];
         if (cancel) {
-          if (current.controls.some(c => c.input.getValue() !== c.initial)) confirm('Discard changes?', () => { dialog = undefined; });
+          if (current.controls.some(c => controlValue(c) !== c.initial)) confirm('Discard changes?', () => { dialog = undefined; });
           else dialog = undefined;
+        } else if (control.editor && accept) {
+          control.editor.insertTextAtCursor('\n');
         } else if (matchesKey(data, Key.ctrl('s')) || (accept && current.index === current.controls.length - 1)) {
-          current.save(current.controls.map(c => c.input.getValue()));
+          current.save(current.controls.map(controlValue));
         } else if (tab || back || accept) {
           current.index = (current.index + (back ? -1 : 1) + current.controls.length) % current.controls.length;
-        } else current.controls[current.index].input.handleInput(data);
+        } else if (control.choices?.length && (matchesKey(data, Key.left) || matchesKey(data, Key.right))) {
+          const options = control.choices;
+          const i = options.indexOf(control.input.getValue());
+          control.input.setValue(options[(i + (matchesKey(data, Key.left) ? -1 : 1) + options.length) % options.length]);
+        } else (control.editor ?? control.input).handleInput(data);
         return;
       }
       message = '';
+      if (board) {
+        error = '';
+        if (board.handle(data, accept, cancel, keys.matches(data, 'tui.select.up'), keys.matches(data, 'tui.select.down'))) return;
+      }
       if (cancel) {
         if (page === 'Projects' && filter) { filter = ''; reload(); }
-        else done();
+        else { clearInterval(timer); done(); }
       } else if (tab || back || matchesKey(data, Key.right) || matchesKey(data, Key.left)) {
         const direction = back || matchesKey(data, Key.left) ? -1 : 1;
         page = pages[(pages.indexOf(page) + direction + pages.length) % pages.length];
@@ -173,7 +186,8 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
 
     return {
       get focused() { return focused; }, set focused(value: boolean) { focused = value; },
-      invalidate() { dialog?.controls.forEach(c => c.input.invalidate()); },
+      dispose() { clearInterval(timer); },
+      invalidate() { dialog?.controls.forEach(c => (c.editor ?? c.input).invalidate()); },
       handleInput(data: string) {
         try { handle(data); } catch (e) { error = e instanceof Error ? e.message : String(e); }
         tui.requestRender();
@@ -190,21 +204,31 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         const height = Math.max(1, tui.terminal.rows - 14);
         let footer = `${hint} · Tab Page · h Help · Esc Close`;
         if (help) {
-          lines.push('Tab / ← →   Switch pages', '↑ ↓   Navigate    Enter   Open or select', 'r   Reload data    Esc   Back or close',
+          lines.push('Tab / Shift+Tab   Switch pages', '↑ ↓   Navigate    Enter   Open or select', 'r   Reload data    Esc   Back or close',
+            'Board: arrows / hjkl move · Space pick up/drop', 'n New · e Edit · t Ready · c Comment · f Filter',
+            'a Archive/restore · x Archive list · v View all done',
             'Projects: n new, e edit, a archive, f search', 'u   Clear override and match directory',
             'Settings: g global/project, j/k reorder, d remove', 'Forms: Tab next, Ctrl+S save, Esc cancel');
           footer = 'Press any key to return';
         } else if (dialog) {
           lines.push(accent(clean(dialog.title)));
+          const control = dialog.controls[dialog.index];
           const first = Math.max(0, dialog.index - height + 1);
-          dialog.controls.slice(first, first + height).forEach(({ label, input }, i) => {
+          if (control.editor) {
+            control.editor.focused = focused;
+            lines.push(accent(clean(control.label)), ...control.editor.render(width));
+          } else dialog.controls.slice(first, first + height).forEach((field, i) => {
             const chosen = i + first === dialog!.index;
-            const prefix = truncateToWidth(clean(label), Math.max(1, Math.floor(width / 2))) + ': ';
-            input.focused = chosen && focused;
-            lines.push(chosen ? accent(prefix) + input.render(Math.max(1, width - visibleWidth(prefix)))[0]
-              : dim(prefix) + clean(input.getValue()));
+            const prefix = truncateToWidth(clean(field.label), Math.max(1, Math.floor(width / 2))) + ': ';
+            field.input.focused = chosen && focused;
+            lines.push(chosen ? accent(prefix) + field.input.render(Math.max(1, width - visibleWidth(prefix)))[0]
+              : dim(prefix) + clean(controlValue(field)));
           });
-          footer = 'Tab Next · Ctrl+S Save · Esc Cancel';
+          footer = (control.editor ? 'Enter Newline · ' : control.choices ? '←→ Choose · ' : '') + 'Tab Next · Ctrl+S Save · Esc Cancel';
+        } else if (board) {
+          const view = board.render(theme, width, Math.max(5, tui.terminal.rows - 10));
+          lines.push(...view.lines);
+          footer = view.footer;
         } else {
           if (filter && page === 'Projects') lines.push(`Search: ${clean(filter)}`);
           if (!rows.length && !error) lines.push(page === 'Projects' ? (filter ? 'No matches' : 'No projects yet · n New project') : 'No activity yet');

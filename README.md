@@ -1,6 +1,6 @@
 # Places
 
-A local-first Pi package for projects and tickets. `/places` opens Projects, Board, Activity and Settings in one keyboard-driven interface. Board is currently a read-only list grouped by status. The interactive Kanban board, ticket forms, agent tools and automation are on the [roadmap](ROADMAP.md).
+A local-first Pi package for projects and tickets. `/places` opens Projects, Board, Activity and Settings in one keyboard-driven interface. Board is an interactive Kanban view. Agent tools and automated workflows are still on the [roadmap](ROADMAP.md).
 
 ## Try it without installing
 
@@ -31,12 +31,23 @@ To install persistently, use `pi install C:\Users\jonah\dev\places` in a shell w
 
 | Where | Keys |
 |---|---|
-| Pages | Tab/Shift+Tab or ←/→ switch pages; ↑/↓ browse; Enter opens; `r` reloads; `h` shows help; Esc backs out |
+| Pages | Tab/Shift+Tab switch pages; ↑/↓ browse; Enter opens; `r` reloads; `?` shows help; Esc backs out |
+| Board | Arrows or `hjkl` navigate, Space picks up/drops, Enter opens, `n` creates, `e` edits, `c` comments, `t` toggles ready |
+| History | `v` on a completed column shows all completions; `x` opens archived tickets; `a` archives or restores; ←/→ page through results |
+| Search | `f` opens search and filters. Use Tab then ←/→ to choose all, ready, blocked or claimed. Ctrl+S applies. Esc clears a board filter. |
 | Projects | `n` new, `e` edit, `a` archive, `f` search, Enter selects, `u` returns to directory matching |
 | Settings | `g` toggles project/global defaults, Enter edits, `j`/`k` move a status, `d` removes a field or status |
-| Forms | Tab or Enter advances, Shift+Tab goes back, Ctrl+S saves, Esc cancels. Confirm discarding changes with `y`. |
+| Forms | Tab/Shift+Tab changes fields, ←/→ cycles choices, Enter inserts a newline in Markdown, Ctrl+S saves, Esc cancels. Confirm discarding changes with `y`. |
 
 An explicit project selection belongs to this Pi session branch. Otherwise the closest directory ancestor wins. A project without a directory can always be selected manually. See [configuration](docs/configuration.md) for status migration, workflow and field examples.
+
+### Moving and editing tickets
+
+Pick up a card with Space, choose a column with ←/→ and a drop position with ↑/↓. Space or Enter commits. Esc cancels without changes. Clear filters before picking up cards so hidden neighbors cannot change the intended order. Completed columns always sort by when a ticket entered that status and show the latest 20, even if an older ticket gets comments. Use `v` then `f` to search the full history. Edit the status to reopen a ticket.
+
+The editor accepts a Markdown description, an explicit blocked reason (clear to unblock), comma-separated same-project prerequisites such as `PL-1, PL-3`, custom fields and an extra JSON object. Ctrl+S saves these together. Enter on a card opens the description, dependencies, comments, claim and history. `●` means ready; `○` means not ready. A ticket can be both ready and blocked.
+
+The open board polls for commits from other processes. During a drag or edit, it keeps the preview/draft intact and checks for conflicts on save. If prompted to discard and reload, `n` returns to the draft so you can copy your changes first. Use `r` to reload configuration after editing a JSON file.
 
 ## Storage
 
@@ -44,7 +55,7 @@ The first `/places` command initializes `~/.places` (or `PLACES_HOME`). The exte
 
 `config.json` holds defaults. New projects snapshot those defaults in `projects/<id>/config.json`; changing global defaults does not rewrite existing projects. A project file's `initialStatus` must match one of its unique `statuses[].id` values. The original snapshot in SQLite allows a missing project file to be recreated on ticket creation. Back up edited configs too.
 
-## Ticket services (TypeScript, not yet exposed as commands)
+## Ticket services (TypeScript)
 
 - `src/tickets.ts`: `getTask`, `updateTask`, `addComment`, `listComments` and `taskHistory` take internal ticket IDs. Pass the version you read to `updateTask`; on `VersionConflict`, inspect `error.current` and reconcile rather than blindly retrying. Comments do not invalidate open editors. `properties` replaces the whole object.
 - Set `status` to move and `beforeId` to insert before a destination ticket (`null` appends). Omit `beforeId` for completed columns. Reordering within a column never emits a status-change event.

@@ -60,13 +60,15 @@ export type Store = { db: DatabaseSync; home: string };
 
 // Only synchronous database operations belong inside the write lock.
 export function transaction<T>(db: DatabaseSync, write: () => T): T {
-  db.exec('BEGIN IMMEDIATE');
+  // Composite edits (e.g. ticket + dependency links) reuse the same services.
+  const nested = db.isTransaction;
+  db.exec(nested ? 'SAVEPOINT places_write' : 'BEGIN IMMEDIATE');
   try {
     const result = write();
-    db.exec('COMMIT');
+    db.exec(nested ? 'RELEASE places_write' : 'COMMIT');
     return result;
   } catch (error) {
-    if (db.isTransaction) db.exec('ROLLBACK');
+    if (db.isTransaction) db.exec(nested ? 'ROLLBACK TO places_write; RELEASE places_write' : 'ROLLBACK');
     throw error;
   }
 }

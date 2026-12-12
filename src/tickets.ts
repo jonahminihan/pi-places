@@ -39,7 +39,7 @@ export class VersionConflict extends Error {
 
 export function taskHistory({ db }: Store, id: number) {
   return db.prepare('SELECT * FROM events WHERE taskid=? ORDER BY id').all(id)
-    .map(row => ({ ...row, type: String(row.type), changes: JSON.parse(String(row.changes)) }));
+    .map(row => ({ ...row, type: String(row.type), actor: String(row.actor), created_at: Number(row.created_at), changes: JSON.parse(String(row.changes)) }));
 }
 
 export function listComments({ db }: Store, id: number) {

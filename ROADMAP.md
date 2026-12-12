@@ -19,7 +19,8 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] Projects: internal ID, unique name, unique stable key, description, optional directory, JSON properties, timestamps and archive state. Allocate per-project ticket numbers atomically; display `PL-42` while retaining global internal IDs. Never reuse numbers.
 - [x] Tasks: ID, `projectid`, project-local number, name, Markdown description, `ready` (false by default), status ID, position, JSON object `properties`, version, timestamps and archive state. Track when a ticket entered its status separately from general edits. Index board and completion queries.
 - [x] Add explicit blocks independent of readiness and status, recording reasons, progress comments and durable block/unblock events. Skip explicitly or dependency-blocked tickets during claims. Verify the sources clear independently.
-- [ ] Wire blocking/unblocking into the editor, tools and `places-work` skill. Highlight blocked cards with a text badge and color, show reasons and unresolved dependencies in details, and support filtering (phases 3–4).
+- [x] Wire blocking/unblocking into the editor. Highlight blocked cards with a text badge and color, show reasons and unresolved dependencies in details, and support filtering.
+- [ ] Wire blocking/unblocking into agent tools and `places-work` (phase 4).
 - [x] Add persistent, attributed, timestamped Markdown comments for people and agents. Support listing and posting without replacing the ticket description.
 - [x] Add directed dependencies and reverse “blocks” links. Reject self-links, duplicates and cycles. Show unresolved blockers separately from readiness. Start with same-project links; do not silently resolve a dependency by archiving it.
 - [x] Implement ticket, comment and dependency services. Use optimistic versions for edits, gapped positions and transactional column rebalancing for moves. Return the current ticket on a version conflict.
@@ -41,19 +42,19 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] Settings page: edit project details, directory, status order/labels/colors, initial status, workflow roles, custom field definitions, board ID/readiness preferences and global automation flag. Support global defaults separately from existing projects. Hook execution and trust controls remain in phase 5.
 - [x] Add safe two-step status migration (move, then remove the empty status; see [configuration](docs/configuration.md)): preview affected ticket counts, require a destination before removing an occupied status, and keep unknown statuses visible after manual edits. Validate references in workflows/hooks. Make config writes atomic, detect concurrent changes, recover interrupted migrations and report invalid JSON with actionable locations.
 - [x] Define typed project/task fields backed by JSON, with defaults, validation, project inputs, card visibility metadata and preservation of extra properties.
-- [ ] Add dedicated multiline and choice controls to the generated forms, and use field definitions in the ticket editor and on cards (phase 3).
+- [x] Add multiline and single-choice controls to the generated forms, and use field definitions in the ticket editor and on cards. Multiselect values use JSON arrays.
 - [x] Verify switching Board → Projects → Settings → Board without closing Places, including a directory-free project. Confirm JSON edits and UI edits round-trip to the same effective configuration.
 
 ## 3. Board and ticket workflows
 
-- [ ] Render columns in config order with total counts, readiness, blockers, ticket keys, claim state and configured card fields. Support horizontal scrolling and independent vertical scrolling, search and filters.
-- [ ] Show only the latest **20** tickets per completed column, using the completed workflow role rather than a literal label. Order by most recent entry into that status, then stable ID. Comments and edits do not reset completion time; reopening and completing again does. Query the limit in SQLite, not after loading all completed tickets.
-- [ ] Show “20 of N · View all” and a searchable, paginated completed-ticket dialog with details, editing and reopening. Keep older tickets in the database and accessible to tools. Use recency rather than manual order in completed columns; allow moves into and out of them.
-- [ ] Navigate with arrows or Vim keys. Space picks up a focused card, expands its preview and shows a drop marker. Move between columns or reorder within one; Space/Enter commits and Esc cancels. No writes or hooks while previewing. Reordering is not a status change.
-- [ ] Build shared create/edit forms for all writable fields, defaulting new tickets to the focused column. Include multiline Markdown editing, custom fields, raw extra JSON, readiness, dependencies, validation and unsaved-change protection.
-- [ ] Detail view: rendered Markdown, comments and progress updates, blockers/dependents, history, claim and automation activity. Allow commenting, linking/unlinking dependencies, editing, archiving and restoring.
-- [ ] Refresh across processes without losing selection, dragging state or drafts. Revalidate before dropping a ticket modified elsewhere.
-- [ ] Test 0/20/21+ completed tickets, equal timestamps, renames, reopen/recomplete, paging, canceled moves, same-column reorders and concurrent agent updates.
+- [x] Render columns in config order with total counts, readiness, blockers, ticket keys, claim state and configured card fields. Support horizontal scrolling and independent vertical scrolling, search and filters.
+- [x] Show only the latest **20** tickets per completed column, using the completed workflow role rather than a literal label. Order by most recent entry into that status, then stable ID. Comments and edits do not reset completion time; reopening and completing again does. Query the limit in SQLite, not after loading all completed tickets.
+- [x] Show “20 of N” and “v View all” and a searchable, paginated completed-ticket dialog with details, editing and reopening. Keep older tickets in the database and accessible to tools. Use recency rather than manual order in completed columns; allow moves into and out of them.
+- [x] Navigate with arrows or Vim keys. Space picks up a focused card, expands its preview and shows a drop marker. Move between columns or reorder within one; Space/Enter commits and Esc cancels. No writes or hooks while previewing. Reordering is not a status change.
+- [x] Build shared create/edit forms for all writable fields, defaulting new tickets to the focused column. Include multiline Markdown editing, custom fields, raw extra JSON, readiness, dependencies, validation and unsaved-change protection.
+- [x] Detail view: rendered Markdown, comments and progress updates, blockers/dependents, history and recorded claim activity. Hook/agent execution will populate automation activity in phase 5. Allow commenting, linking/unlinking dependencies, editing, archiving and restoring.
+- [x] Refresh across processes without losing selection, dragging state or drafts. Revalidate before dropping a ticket modified elsewhere.
+- [x] Test 0/20/21+ completed tickets, equal timestamps, renames, reopen/recomplete, paging, canceled moves, same-column reorders and concurrent agent updates.
 
 ## 4. Pi tools and skills
 

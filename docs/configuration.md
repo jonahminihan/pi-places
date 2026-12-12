@@ -38,7 +38,7 @@ To use this example as a template, place the object under `defaults` in the glob
 
 ## Status changes
 
-Status order is array order. Use `j`/`k` on a status row to reorder. Enter edits the label and color without changing the ID. Colors are stored for the Kanban renderer. In Workflow enter IDs, not labels; available and completed are comma-separated lists. Completed statuses cannot be available for claims.
+Status order is array order. Use `j`/`k` on a status row to reorder. Enter edits the label and color without changing the ID. The board maps `gray`, `blue`, `yellow`, `green`, `red` and `magenta` to Pi theme colors; other values use the theme default. In Workflow enter IDs, not labels; available and completed are comma-separated lists. Completed statuses cannot be available for claims.
 
 Removal deliberately has two separate steps. On an occupied status, `d` shows the number of tickets including archived tickets. Enter an existing destination ID and type `MOVE` to confirm. The entire move is one database transaction, with history per ticket. Both statuses remain valid if interrupted. Check the result, adjust workflow and hook references, then `d` on the empty status and confirm with `y`. A new ticket in the old status prevents deletion. Unknown statuses introduced by hand editing are still shown on Board; add the original ID back to manage them.
 
@@ -46,4 +46,4 @@ Removal deliberately has two separate steps. On an occupied status, `d` shows th
 
 Choose **Add field for tasks** or **Add field for projects**. Use a stable key and one of `string`, `text`, `number`, `boolean`, `select`, `multiselect`, `date`, `url`, `json`. Enter options as comma-separated values, booleans as `true`/`false`, dates as `YYYY-MM-DD`, and defaults as JSON (including quotes for string defaults). Multiselect values are JSON arrays. Numeric bounds are inclusive. Removing a definition retains the stored property; changing a type does not rewrite older values.
 
-Project fields appear in the project form. Forms currently use single-line input. Task fields are validated by the core but the quick ticket command only supplies a name: configure defaults for required task fields until the ticket editor is available. Card visibility metadata is reserved for the Kanban renderer.
+Project and ticket forms generate inputs from the relevant definitions. `text` uses a multiline editor; booleans and selects accept ←/→ to cycle values. Use a JSON array for multiselect. The quick ticket command only supplies a name, so use `n` on Board when required fields lack defaults. `showOnCard` displays a field on cards as space permits; the detail view shows all properties.
