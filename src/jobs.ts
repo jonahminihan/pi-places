@@ -79,6 +79,26 @@ function transition(store: Store, job: Job, state: State, outcome: string | null
     `places:hook.${running ? 'started' : state === 'pending' ? 'retry_requested' : state}`, { ...summary, state: job.state }, { ...summary, state, outcome });
 }
 
+// A restored snapshot cannot know which effects occurred after backup. Never
+// re-run queued work or inherit another installation's approvals and leases.
+export function resetRestoredJobs(store: Store) {
+  transaction(store.db, () => {
+    const origin = { actor: 'Places', source: 'restore' };
+    const now = Date.now();
+    store.db.exec('DELETE FROM hook_trust');
+    for (const row of store.db.prepare(`${joined} WHERE j.state IN ('pending','leased','running')`).all()) {
+      const job = row as unknown as Job;
+      transition(store, job, job.state === 'running' ? 'ambiguous' : 'canceled',
+        'Backup restored; check original effects before retrying', now, origin);
+    }
+    const claims = store.db.prepare(`DELETE FROM claims RETURNING taskid,owner,session_id,claimed_at,heartbeat_at,expires_at`).all();
+    for (const claim of claims) {
+      const project = store.db.prepare('SELECT projectid FROM tasks WHERE id=?').get(claim.taskid)!;
+      recordEvent(store, origin, Number(project.projectid), Number(claim.taskid), 'places:claim.released', claim, null);
+    }
+  });
+}
+
 // Only abandoned reservations can be safely retried. An expired running job
 // might already have produced a side effect, so it needs human reconciliation.
 function recover(store: Store, now: number) {

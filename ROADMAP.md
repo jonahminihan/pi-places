@@ -90,7 +90,7 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 
 Documentation ships with each feature, not just at the end.
 
-- [ ] `README.md`: installation, quick start for manual users, page navigation, keyboard shortcuts, skills, data location, upgrades, consistent SQLite backup/restore and uninstall.
+- [x] `README.md`: installation, quick start for manual users, page navigation, keyboard shortcuts, skills, data location, upgrades, consistent SQLite backup/restore and uninstall.
 - [ ] `docs/configuration.md`: annotated global/project examples, precedence, optional directories, stable keys, workflow roles, status migrations, field types, validation and troubleshooting.
 - [ ] `docs/automation.md`: step-by-step opt-in, rule reference, filter matching, templates, trust, dry runs, job routing, retries, cost limits, logging, cancellation, recovery and disabling automation. Explain what happens when Pi closes and why external actions are not exactly-once.
 - [x] `docs/events.md`: event catalog, payload examples, ordering/scope, extension listener tutorial and deduplication guidance.

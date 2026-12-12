@@ -39,7 +39,7 @@ Load the package directory so Pi can discover [the five skills and structured to
 /skill:places-review Review PL-42 and report findings only.
 ```
 
-Skills start model turns and can make real changes. `places-work` asks for progress comments at roughly five-minute checkpoints and a closing summary. This is not a timer. Moving a card does not yet launch a worker.
+Skills start model turns and can make real changes. `places-work` asks for progress comments at roughly five-minute checkpoints and a closing summary. This is not a timer. Moving a card launches a worker only if an approved, enabled [agent rule](docs/automation.md#independent-background-pi-agents) matches and the claim succeeds.
 
 ## Using the interface
 
@@ -52,7 +52,9 @@ Skills start model turns and can make real changes. `places-work` asks for progr
 | History | `v` on a completed column shows all completions; `x` opens archived tickets; `a` archives or restores; ←/→ page through results |
 | Search | `f` opens search and filters. Use Tab then ←/→ to choose all, ready, blocked or claimed. Ctrl+S applies. Esc clears a board filter. |
 | Projects | `n` new, `e` edit, `a` archive, `f` search, Enter selects, `u` returns to directory matching |
-| Settings | `g` toggles project/global defaults, Enter edits, `j`/`k` move a status, `d` removes a field or status |
+| Settings | `g` toggles project/global defaults, Enter edits, `j`/`k` move a status, `d` removes a field, status or rule |
+| Rules | `n` new, `e` edit, `t` toggle, `p` preview, Ctrl+P dry-run a draft, Enter review/revoke approval |
+| Activity | `j` switches events/jobs, `p` shows job details, Enter offers cancel/retry when applicable |
 | Forms | Tab/Shift+Tab changes fields, ←/→ cycles choices, Enter inserts a newline in Markdown, Ctrl+S saves, Esc cancels. Confirm discarding changes with `y`. |
 
 An explicit project selection belongs to this Pi session branch. It follows branch navigation, `/reload` and resuming a saved session; another Pi session can select a different project. Pi only writes a new session file after a user or assistant message exists, so a session containing only slash commands may not survive exit. Without an explicit selection the closest directory ancestor wins. A project without a directory can always be selected manually. See [configuration](docs/configuration.md) for status migration, workflow and field examples.
@@ -70,6 +72,44 @@ The open board polls for commits from other processes. During a drag or edit, it
 The first `/places` command initializes `~/.places` (or `PLACES_HOME`). Commands use short-lived connections. A session-scoped event bridge keeps a separate connection once the database exists and closes it on shutdown. Use a **local** filesystem supporting hard links, such as NTFS. Do not share a WAL database via a network drive or file sync. Multiple local processes can read concurrently; writes serialize. Each connection enables foreign keys, WAL, a 5-second busy timeout and `synchronous=NORMAL`. A power loss can lose recently committed changes. If a lock timeout occurs, retry after the other writer finishes. Close all users before copying the whole data directory for backup; do not copy only a live database file.
 
 `config.json` holds defaults. New projects snapshot those defaults in `projects/<id>/config.json`; changing global defaults does not rewrite existing projects. A project file's `initialStatus` must match one of its unique `statuses[].id` values. The original snapshot in SQLite allows a missing project file to be recreated on ticket creation. Back up edited configs too.
+
+## Backup, restore and upgrades
+
+Use Node 26 from the package checkout. **Check `PLACES_HOME` first**: `create` reads that home, or `~/.places` if unset. Finish active work, stop other writers and avoid editing config or scripts during the snapshot. The command uses SQLite's backup API, including committed WAL data. It checks database integrity and rejects detected concurrent changes. A single SQLite snapshot cannot make separate filesystem writes transactional.
+
+```powershell
+# In the shell configured for the source home:
+$backup = node src/backup.ts create
+if ($LASTEXITCODE -ne 0) { throw 'Backup failed' }
+$backup  # new directory under <PLACES_HOME>/backups/
+```
+
+Keep the **entire snapshot directory** together. Copy it to separate protected storage, including `manifest.json`, `snapshot.sqlite`, `config.json`, `projects/`, `hooks/` and `prompts/`. Preserve empty directories. Other backups, logs, Pi sessions, external scripts and project workspaces are not included. Symbolic links and special files in the copied trees are rejected. Backups are not encrypted: they can contain ticket data, credentials in user files, approval records and lease tokens. SHA-256 checksums detect damage, **not malicious changes**. Only restore trusted snapshots. Never point Pi directly at a backup.
+
+### Restore into a fresh directory
+
+Use a new path under an existing local parent. The restore command refuses an existing destination, checks checksums and SQLite integrity, then migrates the copy if necessary. Do not start Pi against that path until restore finishes.
+
+```powershell
+# If using another shell, set $backup to the saved snapshot directory first.
+$newHome = Join-Path $HOME 'places-restored'
+node src/backup.ts restore $backup $newHome
+if ($LASTEXITCODE -ne 0) { throw 'Restore failed' }
+$env:PLACES_HOME = $newHome
+pi -e .  # use plain pi if installed persistently
+```
+
+Check `/places list`, a few tickets and Activity. Restoring turns global automation **off**, removes approvals, releases claims, cancels pending/reserved jobs and marks interrupted running jobs ambiguous. Check external effects before retrying anything. Rules remain in project files; review them and any absolute workspace paths before enabling automation. A restored copy can reuse event IDs and idempotency keys. Do not run the original and restored home as parallel production workers.
+
+Keep using the new `PLACES_HOME` in each shell, or close every Pi using either directory, rename the original home aside, and move the **entire** restored directory into its place. Retain the original until verified. Never merge individual database, WAL or SHM files.
+
+### Upgrade or roll back
+
+1. Close all Places sessions, create a backup with the current checkout and note `git rev-parse HEAD`. Keep a copy outside the home.
+2. Update the checkout to the intended revision (`git pull --ff-only` for a clean tracking branch), run `npm ci` and restart Pi. The first connection automatically migrates the shared database. Do not mix old and new extension versions across processes.
+3. If rollback is necessary, close every instance and return to the previous checkout and dependencies. Restore the **pre-upgrade** snapshot into a fresh directory with that version. Older code refuses newer database schemas; do not manually lower `user_version`.
+
+To uninstall a persistent package, run `pi remove C:\Users\jonah\dev\places` and restart Pi. If using `-e .`, simply omit the flag. Neither action deletes Places data or backups.
 
 ## Ticket services (TypeScript)
 
