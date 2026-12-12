@@ -6,7 +6,7 @@ Run `npm run test:e2e` from the repository root. This opt-in smoke test uses rea
 
 - Run on the local machine with `rex` on PATH and its **local** server already running. Check `rex version` and `rex whoami`. Don't point the CLI at a remote host: the test uses local paths.
 - Pi's installer normally provides `~/.pi/agent/bin/pi-launcher.js`. For a different installation, set `PLACES_PI_LAUNCHER` to the absolute path of Pi's JavaScript CLI entry point, not a `.cmd` or shell wrapper.
-- The smoke test checks Pi's built-in English `/settings` menu, not the Places UI. If Pi changes its startup or settings text, check the last live frame in the failure before changing the assertions.
+- The package test runs `/places` and verifies project creation, ticket creation, listing and committed events using the temporary `pi.home` path. The baseline smoke test checks Pi's built-in English `/settings` menu. If Pi changes its startup or settings text, check the last live frame in the failure before changing the assertions.
 
 ## How it works
 

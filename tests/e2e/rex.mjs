@@ -31,6 +31,7 @@ export function startPi(t, { extension } = {}) {
   const call = (method, args = {}) => JSON.parse(rex('block', 'call', ...target, method, JSON.stringify(args)));
   const screen = () => call('format', { area: { from: { tag: 'active', x: 0, y: 0 } }, trim: true }).content;
   return {
+    home: join(root, 'places'),
     screen,
     send: text => rex('send', ...target, '--', text),
     key: (...keys) => rex('send-key', ...target, ...keys),

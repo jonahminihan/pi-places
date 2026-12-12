@@ -1,6 +1,32 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { startPi } from './rex.mjs';
+
+test('Places package creates a project and ticket in an isolated database', async t => {
+  const pi = startPi(t, { extension: resolve('.') });
+  await pi.waitFor('Places footer', frame => frame.includes('◆ Places'));
+  for (const [command, expected] of [
+    ['/places', 'No projects yet'],
+    ['/places project new RX Rex demo', 'Created RX: Rex demo'],
+    ['/places task new RX Test ticket', 'Created RX-1: Test ticket'],
+    ['/places tasks RX', 'RX-1 [backlog] Test ticket'],
+  ]) {
+    pi.send(command);
+    await pi.waitFor(command, frame => frame.includes(command));
+    pi.key('enter');
+    await pi.waitFor(expected, frame => frame.includes(expected));
+  }
+  const db = new DatabaseSync(join(pi.home, 'places.db'), { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT name FROM tasks').get().name, 'Test ticket');
+    assert.deepEqual(db.prepare('SELECT type FROM events ORDER BY id').all().map(e => e.type),
+      ['places:project.created', 'places:task.created']);
+  } finally {
+    db.close();
+  }
+});
 
 test('Pi in Rex: command input, navigation, live resize and dismissal', async t => {
   const pi = startPi(t);

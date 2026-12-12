@@ -9,23 +9,25 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] Initialize the Git repository on `main`.
 - [x] Record the agreed scope and acceptance checks.
 - [x] Prove real Pi terminal testing via Rex: isolated session, keyboard input, live screen checks, resize and cleanup. See [testing guide](docs/testing.md) and `npm run test:e2e`.
-- [ ] Honor `PLACES_HOME` for isolated test data and exercise the actual `/places` extension through the Rex harness.
-- [ ] Scaffold a TypeScript Pi package with extension and skills, test and typecheck scripts, and local install/reload instructions. Verify the actual Pi runtime supports `node:sqlite`.
+- [x] Honor `PLACES_HOME` for isolated test data and exercise the actual `/places` extension through the Rex harness.
+- [x] Scaffold a TypeScript Pi package with extension and skills, test and typecheck scripts, and local install/reload instructions. Verify the actual Pi runtime supports `node:sqlite`.
 
 ## 1. Shared core and SQLite
 
-- [ ] Initialize `~/.places/places.db`, `config.json`, `projects/<id>/config.json`, `hooks/`, `prompts/`, `logs/` and `backups/` as needed. Never overwrite existing user config on startup.
-- [ ] Use WAL, `busy_timeout=5000`, `synchronous=NORMAL`, `foreign_keys=ON`, prepared statements and short transactions. Serialize migrations, handle busy errors and close resources on reload/shutdown. Document local filesystem and durability requirements.
-- [ ] Projects: internal ID, unique name, unique stable key, description, optional directory, JSON properties, timestamps and archive state. Allocate per-project ticket numbers atomically; display `PL-42` while retaining global internal IDs. Never reuse numbers.
-- [ ] Tasks: ID, `projectid`, project-local number, name, Markdown description, `ready` (false by default), status ID, position, JSON object `properties`, version, timestamps and archive state. Track when a ticket entered its status separately from general edits. Index board and completion queries.
+- [x] Initialize `~/.places/places.db`, `config.json`, `projects/<id>/config.json`, `hooks/`, `prompts/`, `logs/` and `backups/` as needed. Never overwrite existing user config on startup.
+- [x] Use WAL, `busy_timeout=5000`, `synchronous=NORMAL`, `foreign_keys=ON`, prepared statements and short transactions. Serialize migrations, handle busy errors and close resources on reload/shutdown. Document local filesystem and durability requirements.
+- [x] Projects: internal ID, unique name, unique stable key, description, optional directory, JSON properties, timestamps and archive state. Allocate per-project ticket numbers atomically; display `PL-42` while retaining global internal IDs. Never reuse numbers.
+- [x] Tasks: ID, `projectid`, project-local number, name, Markdown description, `ready` (false by default), status ID, position, JSON object `properties`, version, timestamps and archive state. Track when a ticket entered its status separately from general edits. Index board and completion queries.
 - [ ] Add `blocked` (false by default) and `blocked_reason` for explicit human or agent blocks, independent of readiness and status. Allow blocking/unblocking in the editor and tools. Have `places-work` record a reason and progress comment when blocked. Emit block/unblock events and retain the reason in history.
 - [ ] Highlight blocked cards with a text badge and color, show reasons and unresolved dependencies in details, and support filtering. Skip tasks with either an explicit block or unresolved dependencies during automatic claims. Test that clearing one source never clears the other.
 - [ ] Add persistent, attributed, timestamped Markdown comments for people and agents. Support listing and posting without replacing the ticket description.
 - [ ] Add directed dependencies and reverse “blocks” links. Reject self-links, duplicates and cycles. Show unresolved blockers separately from readiness. Start with same-project links; do not silently resolve a dependency by archiving it.
 - [ ] Implement project, ticket, comment and dependency services. Use optimistic versions for edits, gapped positions and transactional column rebalancing for moves. Provide explicit conflict recovery rather than silent overwrites.
-- [ ] Write durable events in the same transaction as each mutation. Record event ID, schema version, time, project/ticket IDs, actor, source, session, before/after changes and automation ancestry. Dispatch only after commit.
+- [x] Persist project and ticket creation events atomically with their records; expose creation and listing through `/places` commands (see [README](README.md)).
+- [ ] Extend durable events to each remaining mutation. Record event ID, schema version, time, project/ticket IDs, actor, source, session, before/after changes and automation ancestry. Dispatch only after commit.
 - [ ] Add atomic claims with ownership, heartbeat, expiration and release. A ticket is ready when sufficiently specified for work; status, blockers and existing claims are separate eligibility checks. Claiming the next eligible ticket must be safe across processes.
-- [ ] Test simultaneous initialization, writes, ticket numbering, claims, dependency cycles, stale edits, rollback and migration recovery using separate processes and temporary data directories.
+- [x] Test simultaneous initialization, writes and numbering across processes, transaction rollback and migration recovery in temporary data directories.
+- [ ] Test concurrent claims, dependency cycles and stale edits.
 
 ## 2. One Places UI, including configuration
 
