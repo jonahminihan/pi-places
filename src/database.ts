@@ -54,9 +54,23 @@ const migrations = [`
   CREATE INDEX task_history ON events(taskid, id);
 `, `
   ALTER TABLE projects ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+`, `
+  ALTER TABLE events ADD COLUMN runtime_id TEXT;
+  CREATE TABLE hook_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id INTEGER NOT NULL REFERENCES events(id), hook_id TEXT NOT NULL,
+    signature TEXT NOT NULL, action TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN
+      ('pending','leased','running','completed','failed','ambiguous','canceled')),
+    attempts INTEGER NOT NULL DEFAULT 0, owner TEXT, lease_token TEXT, lease_until INTEGER,
+    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, outcome TEXT,
+    UNIQUE(event_id, hook_id)
+  ) STRICT;
+  CREATE INDEX hook_queue ON hook_runs(state, id);
+  CREATE INDEX hook_expiry ON hook_runs(lease_until) WHERE lease_until IS NOT NULL;
 `];
 
-export type Store = { db: DatabaseSync; home: string };
+export type Store = { db: DatabaseSync; home: string; runtimeId?: string };
 
 // Only synchronous database operations belong inside the write lock.
 export function transaction<T>(db: DatabaseSync, write: () => T): T {
@@ -73,7 +87,7 @@ export function transaction<T>(db: DatabaseSync, write: () => T): T {
   }
 }
 
-export async function openStore(home = placesHome()): Promise<Store> {
+export async function openStore(home = placesHome(), runtimeId?: string): Promise<Store> {
   initializeHome(home);
   const db = new DatabaseSync(join(home, 'places.db'));
   try {
@@ -102,7 +116,7 @@ export async function openStore(home = placesHome()): Promise<Store> {
         }
       });
     }
-    return { db, home };
+    return { db, home, runtimeId };
   } catch (error) {
     db.close();
     throw error;

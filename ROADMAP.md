@@ -69,16 +69,17 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 
 ## 5. Events and automation
 
-- [ ] Publish versioned `pi.events` notifications for project lifecycle/config, task lifecycle, status, readiness, reorder, comments, dependencies, claims, hook and agent outcomes. Keep session selection local. Document stable event names, including `places:task.status_changed`.
-- [ ] Bridge committed events across active Pi processes using persisted IDs and per-runtime cursors; deduplicate local echoes. Separate notification fan-out from job execution. Do not replay old side effects on startup.
-- [ ] Creation emits `places:task.created`, not a synthetic status change. Hooks can explicitly subscribe to creation. Same-status edits, reorders, canceled moves and rolled-back transactions must not trigger status jobs.
+- [x] Publish versioned `pi.events` notifications for project lifecycle/config, task lifecycle, status, readiness, reorder, comments, dependencies, claims and hook outcomes. Keep session selection local. Document stable event names, including `places:task.status_changed`.
+- [x] Bridge committed events across active Pi processes using persisted IDs and per-runtime cursors; deduplicate local echoes. Separate notification fan-out from job execution. Do not replay old side effects on startup.
+- [x] Creation emits `places:task.created`, not a synthetic status change. Hooks can explicitly subscribe to creation. Same-status edits, reorders, canceled moves and rolled-back transactions must not trigger status jobs.
 - [ ] Define validated named rules with enablement, event, from/to, readiness, actor/source and property filters, action settings, timeouts and retry policy. Add Settings controls, rule previews and dry runs.
-- [ ] Persist matching jobs with unique event/hook identity, leases, attempts, originating runtime, outcomes and redacted logs. Atomically claim work across running Pi instances, recover expired leases, handle ambiguous outcomes and support idempotency keys. No standalone worker: pending work waits when no eligible Pi runtime is running.
+- [x] Persist matching jobs with unique event/hook identity, leases, attempts, originating runtime, outcomes and redacted logs. Atomically claim work across running Pi instances, recover expired leases, handle ambiguous outcomes and support idempotency keys. No standalone worker: pending work waits when no eligible Pi runtime is running.
 - [ ] Ship automation off by default. Require explicit trust for executable or outbound actions and changed definitions. Keep secrets out of configs/logs, treat tickets as untrusted data, constrain concurrency, prevent recursive chains and provide stop/cancel controls. Hook failures never undo a ticket move.
-- [ ] **Extension events:** document and test `pi.events.on` listeners with typed payloads, local versus remote delivery and cleanup.
+- [x] **Notification hooks:** opt-in JSON and Settings rules, committed event matching, job history, pending cancellation and confirmed manual retry. Verified three concurrent Rex sessions see one event each and execute one notification.
+- [x] **Extension events:** document and test `pi.events.on` listeners with typed payloads, local versus remote delivery and cleanup.
 - [ ] **Command hooks:** executable plus argument array, JSON stdin and documented environment variables. No shell interpolation of ticket data. Include PowerShell and cross-platform examples.
 - [ ] **Current-session prompts:** inline prompts or Markdown templates, routed only to the intended session. Queue follow-ups while busy; surface unavailable targets instead of hijacking another session.
-- [ ] **Background Pi agents:** compare SDK and CLI isolation, then implement independent sessions, explicit project workspace, model/tool policy, bounded concurrency, cancellation, progress comments, claim recovery and final results. Require a workspace choice for filesystem work on directory-free projects. Evaluate Git worktrees for parallel edits.
+- [ ] **Background Pi agents:** publish agent outcomes, compare SDK and CLI isolation, then implement independent sessions, explicit project workspace, model/tool policy, bounded concurrency, cancellation, progress comments, claim recovery and final results. Require a workspace choice for filesystem work on directory-free projects. Evaluate Git worktrees for parallel edits.
 - [ ] **HTTP webhooks:** opt-in destinations, JSON events, secret references, timeouts, bounded retries and idempotency headers. Include a local receiver example.
 - [ ] Activity page: show event history, queued/running/failed jobs, agent progress, redacted output, cancel and manual retry. Surface pending jobs after restart.
 - [ ] Test three Pi sessions receiving one event but only one claiming each job, failure after an external side effect, restart, offline sessions, loops, timeouts, cancellation and untrusted configs.
@@ -90,7 +91,7 @@ Documentation ships with each feature, not just at the end.
 - [ ] `README.md`: installation, quick start for manual users, page navigation, keyboard shortcuts, skills, data location, upgrades, consistent SQLite backup/restore and uninstall.
 - [ ] `docs/configuration.md`: annotated global/project examples, precedence, optional directories, stable keys, workflow roles, status migrations, field types, validation and troubleshooting.
 - [ ] `docs/automation.md`: step-by-step opt-in, rule reference, filter matching, templates, trust, dry runs, job routing, retries, cost limits, logging, cancellation, recovery and disabling automation. Explain what happens when Pi closes and why external actions are not exactly-once.
-- [ ] `docs/events.md`: event catalog, payload examples, ordering/scope, extension listener tutorial and deduplication guidance.
+- [x] `docs/events.md`: event catalog, payload examples, ordering/scope, extension listener tutorial and deduplication guidance.
 - [ ] `examples/`: runnable, safe-by-default recipes for each automation option. Include a user-directed move → implementation → review flow and an autonomous workflow with dependency gates, progress comments, failure handling and human intervention.
 - [ ] Validate examples against the actual schemas. Run the manual workflow with automation disabled, then exercise all five integration paths in a temporary project. Smoke-test in Rex and two simultaneous Pi sessions.
 

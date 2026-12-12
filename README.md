@@ -1,6 +1,6 @@
 # Places
 
-A local-first Pi package for projects and tickets. `/places` opens Projects, Board, Activity and Settings in one keyboard-driven interface. Board is an interactive Kanban view. Manage tickets in conversation using 11 Pi tools and five skills. Automatic status-triggered workflows are still on the [roadmap](ROADMAP.md).
+A local-first Pi package for projects and tickets. `/places` opens Projects, Board, Activity and Settings in one keyboard-driven interface. Board is an interactive Kanban view. Manage tickets in conversation using 11 Pi tools and five skills. Subscribe to [live events](docs/events.md) or set up [opt-in automation](docs/automation.md).
 
 ## Try it without installing
 
@@ -65,7 +65,7 @@ The open board polls for commits from other processes. During a drag or edit, it
 
 ## Storage
 
-The first `/places` command initializes `~/.places` (or `PLACES_HOME`). The extension opens `places.db` for each command and closes it before returning. Use a **local** filesystem supporting hard links, such as NTFS. Do not share a WAL database via a network drive or file sync. Multiple local processes can read concurrently; writes serialize. Each connection enables foreign keys, WAL, a 5-second busy timeout and `synchronous=NORMAL`. A power loss can lose recently committed changes. If a lock timeout occurs, retry after the other writer finishes. Close all users before copying the whole data directory for backup; do not copy only a live database file.
+The first `/places` command initializes `~/.places` (or `PLACES_HOME`). Commands use short-lived connections. A session-scoped event bridge keeps a separate connection once the database exists and closes it on shutdown. Use a **local** filesystem supporting hard links, such as NTFS. Do not share a WAL database via a network drive or file sync. Multiple local processes can read concurrently; writes serialize. Each connection enables foreign keys, WAL, a 5-second busy timeout and `synchronous=NORMAL`. A power loss can lose recently committed changes. If a lock timeout occurs, retry after the other writer finishes. Close all users before copying the whole data directory for backup; do not copy only a live database file.
 
 `config.json` holds defaults. New projects snapshot those defaults in `projects/<id>/config.json`; changing global defaults does not rewrite existing projects. A project file's `initialStatus` must match one of its unique `statuses[].id` values. The original snapshot in SQLite allows a missing project file to be recreated on ticket creation. Back up edited configs too.
 
@@ -75,7 +75,7 @@ The first `/places` command initializes `~/.places` (or `PLACES_HOME`). The exte
 - Set `status` to move and `beforeId` to insert before a destination ticket (`null` appends). Omit `beforeId` for completed columns. Reordering within a column never emits a status-change event.
 - Set `blockedReason` to a nonempty reason to block, comment and release a claim atomically. Set it to `null` to unblock. `src/dependencies.ts` tracks same-project prerequisites independently: `dependencies(...).effectivelyBlocked` includes both sources. Only a completed status satisfies a prerequisite.
 - `src/claims.ts`: `claimNext` reserves one ready, eligible ticket in `workflow.available` order, then board order. It does not move it. Pass the returned token and same actor/session to `changeClaim` for heartbeat or release. Claims default to 15 minutes; renew before expiry. Expired claims stop counting immediately and their expiration events are recorded on the next claim attempt for the project. Claims coordinate workers, not access control over manual edits.
-- Schema 3 migrates on open. History is stored in the same transaction as each change; live hook delivery is not implemented yet.
+- Schema 4 migrates on open. Mutations and matching jobs are recorded transactionally. In Activity press `j` to switch between event history and hook jobs.
 
 ## Develop
 

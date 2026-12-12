@@ -20,7 +20,7 @@ Skill instructions guide the model; they are not a scheduler. Moving a card does
 
 ## Tool reference
 
-These are structured Pi tool names, **not** slash commands. Tools return JSON under `data`. List results include `items` and `nextOffset` (null at the end); pass the next offset back with the same filters. Default limit 20, maximum 50. History is newest first. Ticket mutations use the same SQLite services as the board. `source: tool` and session attribution distinguish agent writes from UI actions. These services persist events; live automation dispatch is a later phase.
+These are structured Pi tool names, **not** slash commands. Tools return JSON under `data`. List results include `items` and `nextOffset` (null at the end); pass the next offset back with the same filters. Default limit 20, maximum 50. History is newest first. Ticket mutations use the same SQLite services as the board. `source: tool` and session attribution distinguish agent writes from UI actions. These services persist and publish the same business events as the UI. Account for [configured automation](automation.md) before changing status.
 
 | Tool | Inputs and behavior |
 |---|---|

@@ -11,8 +11,9 @@ function rex(...args) {
 }
 
 // Start the installed Pi CLI directly, never an interactive shell or a user's pane.
-export function startPi(t, { extension, theme, probe } = {}) {
+export function startPi(t, { extension, theme, probe, sharedHome } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'places-rex-'));
+  const home = sharedHome ?? join(root, 'places');
   let session;
   t.after(() => {
     if (session) rex('kill', session);
@@ -20,7 +21,7 @@ export function startPi(t, { extension, theme, probe } = {}) {
   });
   const launcher = process.env.PLACES_PI_LAUNCHER ?? join(homedir(), '.pi', 'agent', 'bin', 'pi-launcher.js');
   const created = JSON.parse(rex('new', '--json', '--shell=none', '--cwd', root,
-    '--env', `PLACES_HOME=${join(root, 'places')}`, '--', process.execPath, launcher,
+    '--env', `PLACES_HOME=${home}`, '--', process.execPath, launcher,
     '--agent-dir', join(root, 'pi'), '--offline', '--no-session', probe ? '--no-builtin-tools' : '--no-tools', '--no-mcp',
     '--no-extensions', '--no-skills', '--no-themes', '--no-context-files', '--no-prompt-templates',
     ...(theme ? ['--use-theme', theme] : []), ...(extension ? ['-e', extension] : []), ...(probe ? ['-e', probe] : [])));
@@ -31,7 +32,7 @@ export function startPi(t, { extension, theme, probe } = {}) {
   const call = (method, args = {}) => JSON.parse(rex('block', 'call', ...target, method, JSON.stringify(args)));
   const screen = () => call('format', { area: { from: { tag: 'active', x: 0, y: 0 } }, trim: true }).content;
   return {
-    home: join(root, 'places'),
+    home,
     screen,
     send: text => rex('send', ...target, '--', text),
     key: (...keys) => rex('send-key', ...target, ...keys),

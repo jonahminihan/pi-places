@@ -27,6 +27,8 @@ const strict = { additionalProperties: false };
 const outputSchema = Type.Object({ data: Type.Unknown() });
 
 interface Session {
+  runtimeId?: string;
+  poll?(): Promise<void> | undefined;
   selected(ctx: ExtensionContext): number | undefined;
   select(ctx: ExtensionContext, id: number | undefined): void;
   footer(ctx: ExtensionContext, name?: string): void;
@@ -51,7 +53,7 @@ export function registerPlacesTools(pi: ExtensionAPI, session: Session) {
       executionMode: 'sequential', annotations: { readOnlyHint: readOnly, openWorldHint: false },
       async execute(_callId, input, signal, _update, ctx) {
         signal?.throwIfAborted();
-        const store = await openStore();
+        const store = await openStore(undefined, session.runtimeId);
         try {
           signal?.throwIfAborted();
           const sessionId = ctx.sessionManager.getSessionId();
@@ -74,7 +76,7 @@ export function registerPlacesTools(pi: ExtensionAPI, session: Session) {
           const text = JSON.stringify({ data });
           const result = JSON.parse(text);
           return { content: [{ type: 'text', text }], details: result, structuredContent: result };
-        } finally { store.db.close(); }
+        } finally { store.db.close(); await session.poll?.(); }
       },
     });
   }

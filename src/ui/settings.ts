@@ -1,4 +1,5 @@
 import type { WorkflowConfig } from '../config.ts';
+import { notificationRule } from '../rules.ts';
 import type { Store } from '../database.ts';
 import type { Origin } from '../core.ts';
 import { emptyStatus, saveSettings, statusCount, type Settings } from '../settings.ts';
@@ -16,7 +17,7 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
 }) {
   const { project, config: c } = edit;
   const save = (next: WorkflowConfig, enabled?: boolean, delta?: number) => {
-    saveSettings(store, edit, next, enabled);
+    saveSettings(store, edit, next, enabled, origin);
     ui.saved('Settings saved', delta);
   };
   const rows: Row[] = [
@@ -66,6 +67,24 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
         }) });
     }
     rows.push({ text: `+ Add field for ${kind}`, open: () => ui.form(fieldForm(fields, saveFields)) });
+  }
+  if (project) {
+    const hooks = c.hooks ?? [];
+    for (const hook of hooks) {
+      if (!notificationRule({ ...hook, enabled: true })) continue;
+      rows.push({ text: `Notify · ${hook.id} · ${hook.enabled === true ? 'on' : 'off'}`,
+        open: () => ui.confirm(`Turn ${hook.id} ${hook.enabled === true ? 'off' : 'on'}?`, () =>
+          save({ ...c, hooks: hooks.map(h => h === hook ? { ...h, enabled: h.enabled !== true } : h) })),
+        remove: () => ui.confirm(`Remove ${hook.id}?`, () => save({ ...c, hooks: hooks.filter(h => h !== hook) })),
+      });
+    }
+    const choices = c.statuses.map(s => s.id);
+    rows.push({ text: '+ Notify on status change', open: () => ui.form(form('Notification · requires global automation',
+      [['Rule ID'], ['Destination', c.workflow?.review || choices[0], { choices }]], ([id, to]) => {
+        const hook = { id, enabled: true, event: 'places:task.status_changed', when: { to }, action: { type: 'notify' } };
+        if (!notificationRule(hook) || hooks.some(h => h.id === id)) throw new Error('Use a unique ID: letters, digits, - or _');
+        save({ ...c, hooks: [...hooks, hook] });
+      })) });
   }
   return rows;
 }

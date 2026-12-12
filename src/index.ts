@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { startBridge } from './bridge.ts';
 import { registerPlacesTools } from './tools.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -31,6 +33,8 @@ function command(store: Store, args: string, origin: Origin) {
 
 export default function places(pi: ExtensionAPI) {
   const selection = 'places:selection';
+  const runtimeId = randomUUID();
+  let bridge: Awaited<ReturnType<typeof startBridge>> | undefined;
   function selected(ctx: ExtensionContext) {
     const entry = ctx.sessionManager.getBranch().findLast(e => e.type === 'custom' && e.customType === selection);
     return entry?.type === 'custom' && typeof entry.data === 'number' ? entry.data : undefined;
@@ -46,16 +50,28 @@ export default function places(pi: ExtensionAPI) {
     finally { store.db.close(); }
   }
   function select(ctx: ExtensionContext, id?: number) {
-    if (selected(ctx) !== id) pi.appendEntry(selection, id ?? null);
+    if (selected(ctx) === id) return;
+    pi.appendEntry(selection, id ?? null);
+    pi.events.emit('places:project.selected', { version: 1, runtimeId, sessionId: ctx.sessionManager.getSessionId(),
+      projectId: id ?? null, delivery: 'local' });
   }
-  registerPlacesTools(pi, { selected, select, footer });
-  pi.on('session_start', refresh);
+  registerPlacesTools(pi, { selected, select, footer, runtimeId, poll: () => bridge?.poll() });
+  pi.on('session_start', async (event, ctx) => {
+    bridge?.close();
+    bridge = await startBridge(runtimeId, {
+      emit: payload => pi.events.emit(payload.type, payload),
+      notify: ctx.mode === 'tui' ? message => ctx.ui.notify(message, 'info') : undefined,
+      report: error => console.error('Places event bridge:', error),
+    });
+    await refresh(event, ctx);
+  });
+  pi.on('session_shutdown', () => { bridge?.close(); bridge = undefined; });
   pi.on('session_tree', refresh);
   pi.registerCommand('places', {
     description: 'Open Places: board, projects, activity or settings',
     async handler(args, ctx) {
       try {
-        const store = await openStore();
+        const store = await openStore(undefined, runtimeId);
         try {
           const page = pages.find(p => p.toLowerCase() === args.trim().toLowerCase());
           if (!args.trim() || page) {
@@ -74,6 +90,7 @@ export default function places(pi: ExtensionAPI) {
           ctx.ui.notify(result, 'info');
         } finally {
           store.db.close();
+          await bridge?.poll();
         }
       } catch (error) {
         ctx.ui.notify(`Places: ${error instanceof Error ? error.message : error}`, 'error');

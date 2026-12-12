@@ -18,7 +18,8 @@ export type WorkflowConfig = {
   workflow?: { available: string[]; working?: string; review?: string; completed: string[] };
   fields?: { projects?: Fields; tasks?: Fields };
   board?: { showIds?: boolean; showReady?: boolean };
-  hooks?: { when?: { to?: string | string[]; from?: string | string[] } }[];
+  hooks?: { id?: string; enabled?: boolean; event?: string; action?: { type?: string; [key: string]: unknown };
+    when?: { to?: string | string[]; from?: string | string[]; [key: string]: unknown } }[];
 };
 
 const defaults: WorkflowConfig = {

@@ -5,6 +5,7 @@ import type { Store } from '../database.ts';
 import { type Project, projects, resolveProject, updateProject } from '../projects.ts';
 import { settings } from '../settings.ts';
 import { type Form, form, projectForm, controlValue, prepareForm } from './forms.ts';
+import { controlJob, jobHistory } from '../jobs.ts';
 import { createBoard } from './board.ts';
 import { clean } from './cards.ts';
 import { type Row, settingsRows } from './settings.ts';
@@ -19,6 +20,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
     let page = initialPage;
     let active: Project | undefined;
     let global = false;
+    let jobs = false;
     let filter = '';
     let rows: Row[] = [];
     let message = '';
@@ -89,6 +91,19 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
           rows.push(...settingsRows(store, edit, origin, { form: open, confirm, saved }));
         } else if (!active) {
           rows.push({ text: 'Choose a project first', open: () => { page = 'Projects'; reload(); } });
+        } else if (page === 'Activity' && jobs) {
+          const project = active;
+          rows = jobHistory(store, project.id).map(j => {
+            const state = String(j.state);
+            const action = ['failed','ambiguous'].includes(state) ? 'retry' : ['pending','leased'].includes(state) ? 'cancel' : undefined;
+            return {
+              text: `#${j.id} ${state} · ${j.hook_id} · ${project.key}-${j.number} · attempts ${j.attempts}${j.outcome ? ` · ${j.outcome}` : ''}`,
+              open: action && (() => confirm(action === 'retry' ? `Retry #${j.id}? This may duplicate a side effect.` : `Cancel job #${j.id}?`, () => {
+                controlJob(store, project.id, Number(j.id), action, origin);
+                saved(`Job #${j.id}: ${action} requested`);
+              })),
+            };
+          });
         } else if (page === 'Activity') {
           rows = store.db.prepare(`SELECT e.*, t.number FROM events e LEFT JOIN tasks t ON t.id=e.taskid
             WHERE e.projectid=? ORDER BY e.id DESC LIMIT 100`).all(active.id).map(e => ({
@@ -108,7 +123,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
     reload();
     const timer = setInterval(() => {
       if (!store.db.isOpen) { clearInterval(timer); return; }
-      if (page !== 'Board' || dialog || confirmation || board?.moving()) return;
+      if ((page !== 'Board' && page !== 'Activity') || dialog || confirmation || board?.moving()) return;
       try {
         const next = revision();
         if (next === seen) return;
@@ -167,6 +182,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
       else if (accept) rows[index()]?.open?.();
       else if (matchesKey(data, 'r')) reload();
       else if (data === '?' || matchesKey(data, 'h')) help = true;
+      else if (page === 'Activity' && matchesKey(data, 'j')) { jobs = !jobs; move(0); reload(); }
       else if (page === 'Projects') {
         const p = visible[index()];
         if (matchesKey(data, 'n')) editProject();
@@ -200,7 +216,8 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         const lines = [accent('◆ PLACES') + '  /  ' + clean(scope), width < 42 ? accent(`[${page}]`) + dim('  Tab: next') : tabs,
           dim('─'.repeat(width))];
         const hint = page === 'Projects' ? 'n New · e Edit · a Archive · f Find · u Auto'
-          : page === 'Settings' ? 'g Scope · j/k Reorder · d Remove' : '↑↓ Browse · r Refresh';
+          : page === 'Settings' ? 'g Scope · j/k Reorder · d Remove'
+          : page === 'Activity' ? (jobs ? 'Jobs · j Events · Enter Cancel/Retry' : 'Events · j Jobs') : '↑↓ Browse · r Refresh';
         const height = Math.max(1, tui.terminal.rows - 14);
         let footer = `${hint} · Tab Page · h Help · Esc Close`;
         if (help) {

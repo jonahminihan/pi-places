@@ -1,0 +1,56 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { placesHome } from './config.ts';
+import { openStore, type Store } from './database.ts';
+import { eventCursor, type DeliveredEvent } from './events.ts';
+import { deliverNext } from './jobs.ts';
+
+interface BridgeOptions {
+  emit: (event: DeliveredEvent) => void;
+  notify?: (message: string) => void;
+  report: (error: unknown) => void;
+}
+
+// Session-scoped read connection. A new home can appear after session_start,
+// so keep a zero cursor in that case rather than skipping its first events.
+export async function startBridge(runtimeId: string, options: BridgeOptions) {
+  const home = placesHome();
+  const exists = () => existsSync(join(home, 'places.db'));
+  let store: Store | undefined;
+  let drain: (() => void) | undefined;
+  let busy = false, stopped = false, reported = false;
+  if (exists()) {
+    store = await openStore(home, runtimeId);
+    drain = eventCursor(store, options.emit);
+  }
+  async function poll() {
+    if (stopped || busy) return;
+    busy = true;
+    try {
+      if (!store) {
+        if (!exists()) return;
+        const opened = await openStore(home, runtimeId);
+        if (stopped) { opened.db.close(); return; }
+        store = opened;
+        drain = eventCursor(store, options.emit, 0);
+      }
+      drain!();
+      if (options.notify) deliverNext(store, options.notify);
+      reported = false;
+    } catch (err) {
+      if (!reported) options.report(err);
+      reported = true;
+    } finally { busy = false; }
+  }
+  const timer = setInterval(poll, 400);
+  timer.unref();
+  return {
+    poll,
+    close() {
+      if (stopped) return;
+      stopped = true;
+      clearInterval(timer);
+      try { drain?.(); } finally { store?.db.close(); }
+    },
+  };
+}

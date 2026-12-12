@@ -1,3 +1,5 @@
+import { parentId } from './events.ts';
+import { enqueueMatches } from './rules.ts';
 import { fieldValues } from './fields.ts';
 import { projectConfig, projectDefaults, directory } from './config.ts';
 import { type Store, transaction } from './database.ts';
@@ -12,10 +14,12 @@ export interface Origin {
 export function recordEvent(store: Store, origin: Origin, projectId: number, taskId: number | null,
   type: `places:${string}`, before: object | null, after: object | null) {
   if (!store.db.isTransaction) throw new Error('Events require a transaction');
-  store.db.prepare(`INSERT INTO events
-    (type, projectid, taskid, actor, source, session_id, parent_event_id, changes, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(type, projectId, taskId, origin.actor, origin.source,
-      origin.sessionId ?? null, origin.parentEventId ?? null, JSON.stringify({ before, after }), Date.now());
+  const inserted = store.db.prepare(`INSERT INTO events
+    (type, projectid, taskid, actor, source, session_id, parent_event_id, changes, created_at, runtime_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(type, projectId, taskId, origin.actor, origin.source,
+      origin.sessionId ?? null, origin.parentEventId ?? parentId(store) ?? null,
+      JSON.stringify({ before, after }), Date.now(), store.runtimeId ?? null);
+  enqueueMatches(store, Number(inserted.lastInsertRowid), projectId, type);
 }
 
 interface Details {

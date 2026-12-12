@@ -1,6 +1,6 @@
 # Places configuration
 
-`PLACES_HOME` overrides `~/.places`. The global `config.json` contains `version`, `defaults` and `automation.enabled`. Each new project copies the defaults into `projects/<numeric-id>/config.json`. Edit global defaults with `g` on Settings. Existing projects keep their own copies. The automation flag is a preference only: no commands or agents run yet.
+`PLACES_HOME` overrides `~/.places`. The global `config.json` contains `version`, `defaults` and `automation.enabled`. Each new project copies the defaults into `projects/<numeric-id>/config.json`. Edit global defaults with `g` on Settings. Existing projects keep their own copies. The global automation switch controls [opt-in hooks](automation.md). Review configured rules before enabling it.
 
 ## Project selection
 

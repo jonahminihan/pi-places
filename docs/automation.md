@@ -1,0 +1,47 @@
+# Places automation
+
+Automation is off by default. The built-in `notify` rule displays a local Pi notice without a model, network request or shell. Extension listeners are independent; see [event API](events.md).
+
+## First rule: notify when a ticket reaches review
+
+1. Select a project. In `/places settings`, choose **+ Notify on status change**, set ID `review-needed`, choose the review status ID with ←/→, then Ctrl+S. Enter on an existing notification toggles it with confirmation; `d` removes it.
+2. Press `g` for Global defaults, select **Board & automation defaults**, set **Automation enabled** to `true`, then save. This global switch applies to all projects, including already configured rules. Review them before enabling it.
+3. Move an existing ticket into review. One active interactive Pi session receives the notice. All sessions can see the job outcome in `/places activity`. Press `j` to switch between events and jobs. Creating a ticket directly in review does not match this rule.
+4. Disable automation globally to stop future matching and prevent pending work from starting while disabled. Disabling cannot undo completed actions. To disable a single rule set its `enabled` to false.
+
+Equivalent JSON inside `~/.places/projects/<numeric-id>/config.json` (merge the `hooks` array, don't replace other settings):
+
+```json
+{
+  "hooks": [{
+    "id": "review-needed", "enabled": true,
+    "event": "places:task.status_changed",
+    "when": { "to": "review" },
+    "action": { "type": "notify" }
+  }]
+}
+```
+
+In `~/.places/config.json` set `automation.enabled` to the boolean `true`. `PLACES_HOME` overrides this directory. Rules are read at mutation time, not replayed when a config changes. The manual board continues working with automation off.
+
+## Matching
+
+Both switches must be explicitly true. Give rules unique IDs of 1–80 letters, digits, `_` or `-`. Use a single exact `places:task.*` event from the [catalog](events.md). To include creation, add a separate rule for `places:task.created`. All `when` criteria must match. Example:
+
+```json
+{
+  "from": ["todo", "inprogress"], "to": "review", "ready": true,
+  "actor": "user", "source": ["ui", "command"],
+  "properties": { "priority": ["high", "critical"], "urgent": true }
+}
+```
+
+`from` and `to` match previous and new status **IDs**, not labels. `actor` and `source` are exact strings or arrays of alternatives. Sources include `ui`, `command` and `tool`; the latter is for agent tools. `ready` and property filters match the post-event snapshot. A property filter is a scalar or list of allowed scalar values for a top-level key. Omit `when` for an unrestricted match on the chosen event. Unknown filters and unsupported actions are not executed. Duplicate active IDs disable matching for the project.
+
+## Delivery and recovery
+
+- A committed mutation and its matching jobs share a transaction. A unique event/rule pair prevents duplicate jobs. Jobs store a definition fingerprint, not executable arguments. A worker rechecks the global switch, project, rule and fingerprint immediately before delivery. Disabled, missing or changed definitions cancel old work.
+- Any active interactive Places runtime sharing this database may reserve a notification. No standalone worker runs. When Pi closes, pending work remains in SQLite. Notification completion means Pi accepted the notice, not that a person read it.
+- A reservation expires after 30 seconds. If a worker exits before starting, another can reclaim it. If delivery had begun, recovery marks it `ambiguous` instead of blindly repeating a possible side effect. The event ID and hook ID give a stable idempotency key `places:<eventId>:<hookId>`. This is not exactly-once external execution.
+- In Activity press `j` for the latest 100 jobs in the selected project. Enter on a queued/reserved job requests cancellation; Enter on a failed or ambiguous job offers a manual retry. Verify the effect before retrying. A failure never rolls back the original ticket move. Raw exception text is not saved as an outcome.
+- Scheduled hook chains stop at eight ancestors or a repeated rule ID in the same project. This does not sandbox third-party listeners. If a rule doesn't fire, check both enablement flags, exact status IDs, source, event type, duplicate IDs and the jobs view.

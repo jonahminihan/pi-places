@@ -149,7 +149,7 @@ export function preferenceForm(config: WorkflowConfig, enabled: boolean | undefi
   save: (next: WorkflowConfig, enabled?: boolean) => void) {
   const inputs: [string, string][] = [['Show ticket IDs', String(config.board?.showIds ?? true)],
     ['Show readiness', String(config.board?.showReady ?? true)]];
-  if (enabled !== undefined) inputs.push(['Automation (future)', String(enabled)]);
+  if (enabled !== undefined) inputs.push(['Automation enabled', String(enabled)]);
   return form('Preferences · true or false', inputs, ([ids, ready, automation]) => save({ ...config,
     board: { ...config.board, showIds: bool(ids), showReady: bool(ready) } }, automation === undefined ? undefined : bool(automation)));
 }

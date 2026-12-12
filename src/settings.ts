@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseConfig, projectConfig, validate, type WorkflowConfig } from './config.ts';
-import type { Origin } from './core.ts';
+import { recordEvent, type Origin } from './core.ts';
 import { migrateStatus } from './tickets.ts';
 import { type Store, transaction } from './database.ts';
 import type { Project } from './projects.ts';
@@ -29,7 +29,8 @@ export function statusCount(store: Store, project: Project | undefined, status: 
     .get(project.id, status)?.n) : 0;
 }
 
-export function saveSettings(store: Store, edit: Settings, config: WorkflowConfig, automation?: boolean) {
+export function saveSettings(store: Store, edit: Settings, config: WorkflowConfig, automation?: boolean,
+  origin: Origin = { actor: 'user', source: 'settings' }) {
   validate(config, edit.file);
   const output = edit.project ? config : { ...edit.root, defaults: config,
     ...(automation === undefined ? {} : { automation: { ...edit.root.automation, enabled: automation } }) };
@@ -42,6 +43,13 @@ export function saveSettings(store: Store, edit: Settings, config: WorkflowConfi
         if (!config.statuses.some(s => s.id === id) && statusCount(store, edit.project, id)) {
           throw new Error(`Move tickets out of ${id} before removing it`);
         }
+      }
+      if (edit.project) {
+        // Report changed section names, never raw actions, prompts or secret references.
+        const old = edit.config as Record<string, unknown>, next = config as Record<string, unknown>;
+        const sections = [...new Set([...Object.keys(old), ...Object.keys(next)])]
+          .filter(k => JSON.stringify(old[k]) !== JSON.stringify(next[k]));
+        if (sections.length) recordEvent(store, origin, edit.project.id, null, 'places:project.config_changed', null, { sections });
       }
       renameSync(temp, edit.file);
     });
