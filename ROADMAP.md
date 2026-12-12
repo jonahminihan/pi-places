@@ -1,0 +1,88 @@
+# Places roadmap
+
+Places is a local-first Pi package for managing projects and tickets. It must work as a manual board, as a user-directed agent workspace, and as an opt-in autonomous pipeline. Moving a card, editing a status, and asking Pi to move a ticket all use the same service, validation, history and automation rules.
+
+This is the working checklist. Check an item only after verifying it. Keep unfinished parts unchecked and record changed decisions here. Code lives in `C:\Users\jonah\dev\places`; user data lives in `~/.places/`, outside the repository.
+
+## 0. Repository and scope
+
+- [x] Initialize the Git repository on `main`.
+- [x] Record the agreed scope and acceptance checks.
+- [ ] Scaffold a TypeScript Pi package with extension and skills, test and typecheck scripts, and local install/reload instructions. Verify the actual Pi runtime supports `node:sqlite`.
+
+## 1. Shared core and SQLite
+
+- [ ] Initialize `~/.places/places.db`, `config.json`, `projects/<id>/config.json`, `hooks/`, `prompts/`, `logs/` and `backups/` as needed. Never overwrite existing user config on startup.
+- [ ] Use WAL, `busy_timeout=5000`, `synchronous=NORMAL`, `foreign_keys=ON`, prepared statements and short transactions. Serialize migrations, handle busy errors and close resources on reload/shutdown. Document local filesystem and durability requirements.
+- [ ] Projects: internal ID, unique name, unique stable key, description, optional directory, JSON properties, timestamps and archive state. Allocate per-project ticket numbers atomically; display `PL-42` while retaining global internal IDs. Never reuse numbers.
+- [ ] Tasks: ID, `projectid`, project-local number, name, Markdown description, `ready` (false by default), status ID, position, JSON object `properties`, version, timestamps and archive state. Track when a ticket entered its status separately from general edits. Index board and completion queries.
+- [ ] Add persistent, attributed, timestamped Markdown comments for people and agents. Support listing and posting without replacing the ticket description.
+- [ ] Add directed dependencies and reverse “blocks” links. Reject self-links, duplicates and cycles. Show unresolved blockers separately from readiness. Start with same-project links; do not silently resolve a dependency by archiving it.
+- [ ] Implement project, ticket, comment and dependency services. Use optimistic versions for edits, gapped positions and transactional column rebalancing for moves. Provide explicit conflict recovery rather than silent overwrites.
+- [ ] Write durable events in the same transaction as each mutation. Record event ID, schema version, time, project/ticket IDs, actor, source, session, before/after changes and automation ancestry. Dispatch only after commit.
+- [ ] Add atomic claims with ownership, heartbeat, expiration and release. A ticket is ready when sufficiently specified for work; status, blockers and existing claims are separate eligibility checks. Claiming the next eligible ticket must be safe across processes.
+- [ ] Test simultaneous initialization, writes, ticket numbering, claims, dependency cycles, stale edits, rollback and migration recovery using separate processes and temporary data directories.
+
+## 2. One Places UI, including configuration
+
+- [ ] Register `/places` to open one persistent keyboard-driven Pi TUI. Board, Projects, Settings and Activity are pages inside the same shell, not separate command sessions. Direct commands should deep-link into that shell. Open Projects if nothing is selected.
+- [ ] Provide visible page navigation, keyboard help and back behavior. Preserve page focus, filters and scroll per project; prompt before discarding dirty forms. Close dialogs or cancel moves before exiting the shell. Test in Rex (Ghostty-based), including resize, narrow layouts and theme changes. No mouse dependency.
+- [ ] Projects page: search, select, create, edit, archive, show counts and set or clear an optional directory. Directory-free projects are first-class. Resolve explicit session selection before the closest matching directory ancestor; handle Windows path boundaries and casing. Restore selections on session resume without changing other sessions.
+- [ ] Show the current project name via Pi's footer status API, without replacing the footer. Refresh on selection, rename, session switch and reload.
+- [ ] Support global defaults and project overrides through both JSON and Settings. Copy the default ordered statuses into new projects: `backlog → todo → inprogress → review → done`. Initial status is `backlog`. Stable IDs are distinct from editable labels and colors.
+- [ ] Settings page: edit project details, directory, status order/labels/colors, initial status, workflow roles (available, working, review, completed), custom fields, board preferences and automation settings. Support global defaults separately from existing projects.
+- [ ] Add safe status migration: preview affected ticket counts, require a destination before removing an occupied status, and keep unknown statuses visible after manual edits. Validate references in workflows/hooks. Make config writes atomic, detect concurrent changes, recover interrupted migrations and report invalid JSON with actionable locations.
+- [ ] Define typed project/task fields backed by JSON: string, multiline text, number, boolean, select, multiselect, date, URL and JSON. Generate forms with labels, defaults, required flags, constraints and card visibility. Preserve arbitrary extra properties and existing data when definitions change.
+- [ ] Verify switching Board → Projects → Settings → Board without closing Places, including a directory-free project. Confirm JSON edits and UI edits round-trip to the same effective configuration.
+
+## 3. Board and ticket workflows
+
+- [ ] Render columns in config order with total counts, readiness, blockers, ticket keys, claim state and configured card fields. Support horizontal scrolling and independent vertical scrolling, search and filters.
+- [ ] Show only the latest **20** tickets per completed column, using the completed workflow role rather than a literal label. Order by most recent entry into that status, then stable ID. Comments and edits do not reset completion time; reopening and completing again does. Query the limit in SQLite, not after loading all completed tickets.
+- [ ] Show “20 of N · View all” and a searchable, paginated completed-ticket dialog with details, editing and reopening. Keep older tickets in the database and accessible to tools. Use recency rather than manual order in completed columns; allow moves into and out of them.
+- [ ] Navigate with arrows or Vim keys. Space picks up a focused card, expands its preview and shows a drop marker. Move between columns or reorder within one; Space/Enter commits and Esc cancels. No writes or hooks while previewing. Reordering is not a status change.
+- [ ] Build shared create/edit forms for all writable fields, defaulting new tickets to the focused column. Include multiline Markdown editing, custom fields, raw extra JSON, readiness, dependencies, validation and unsaved-change protection.
+- [ ] Detail view: rendered Markdown, comments and progress updates, blockers/dependents, history, claim and automation activity. Allow commenting, linking/unlinking dependencies, editing, archiving and restoring.
+- [ ] Refresh across processes without losing selection, dragging state or drafts. Revalidate before dropping a ticket modified elsewhere.
+- [ ] Test 0/20/21+ completed tickets, equal timestamps, renames, reopen/recomplete, paging, canceled moves, same-column reorders and concurrent agent updates.
+
+## 4. Pi tools and skills
+
+- [ ] Expose structured tools for project discovery/selection/config inspection, ticket search/get/create/update/move/archive/restore/history, comments, dependencies and claims. Resolve project-scoped keys unambiguously. Paginate results. Never instruct skills to write SQL.
+- [ ] `places`: general natural-language project and ticket management without the UI.
+- [ ] `places-plan`: deduplicate, break requirements into tickets, add acceptance criteria and dependency links, and assess readiness.
+- [ ] `places-triage`: identify ambiguity, blockers and duplicates; ask for clarification before marking underspecified work ready.
+- [ ] `places-work`: discover workflow roles, claim eligible work, respect dependencies, implement, verify, update the ticket and release the claim. Post meaningful progress comments about **every five minutes** during long tasks, at the next available checkpoint after a blocking operation, and immediately on blockers. Avoid repetitive filler. Always finish with a summary of changes, verification, outstanding issues and next status, including on failure when possible. Skill guidance is not a guaranteed timer.
+- [ ] `places-review`: independently check requirements, changes and tests, comment with findings and route for rework or completion according to project roles.
+- [ ] Verify UI, tool and skill mutations produce identical business events. Test a project with entirely renamed statuses and competing agents.
+
+## 5. Events and automation
+
+- [ ] Publish versioned `pi.events` notifications for project lifecycle/config, task lifecycle, status, readiness, reorder, comments, dependencies, claims, hook and agent outcomes. Keep session selection local. Document stable event names, including `places:task.status_changed`.
+- [ ] Bridge committed events across active Pi processes using persisted IDs and per-runtime cursors; deduplicate local echoes. Separate notification fan-out from job execution. Do not replay old side effects on startup.
+- [ ] Creation emits `places:task.created`, not a synthetic status change. Hooks can explicitly subscribe to creation. Same-status edits, reorders, canceled moves and rolled-back transactions must not trigger status jobs.
+- [ ] Define validated named rules with enablement, event, from/to, readiness, actor/source and property filters, action settings, timeouts and retry policy. Add Settings controls, rule previews and dry runs.
+- [ ] Persist matching jobs with unique event/hook identity, leases, attempts, originating runtime, outcomes and redacted logs. Atomically claim work across running Pi instances, recover expired leases, handle ambiguous outcomes and support idempotency keys. No standalone worker: pending work waits when no eligible Pi runtime is running.
+- [ ] Ship automation off by default. Require explicit trust for executable or outbound actions and changed definitions. Keep secrets out of configs/logs, treat tickets as untrusted data, constrain concurrency, prevent recursive chains and provide stop/cancel controls. Hook failures never undo a ticket move.
+- [ ] **Extension events:** document and test `pi.events.on` listeners with typed payloads, local versus remote delivery and cleanup.
+- [ ] **Command hooks:** executable plus argument array, JSON stdin and documented environment variables. No shell interpolation of ticket data. Include PowerShell and cross-platform examples.
+- [ ] **Current-session prompts:** inline prompts or Markdown templates, routed only to the intended session. Queue follow-ups while busy; surface unavailable targets instead of hijacking another session.
+- [ ] **Background Pi agents:** compare SDK and CLI isolation, then implement independent sessions, explicit project workspace, model/tool policy, bounded concurrency, cancellation, progress comments, claim recovery and final results. Require a workspace choice for filesystem work on directory-free projects. Evaluate Git worktrees for parallel edits.
+- [ ] **HTTP webhooks:** opt-in destinations, JSON events, secret references, timeouts, bounded retries and idempotency headers. Include a local receiver example.
+- [ ] Activity page: show event history, queued/running/failed jobs, agent progress, redacted output, cancel and manual retry. Surface pending jobs after restart.
+- [ ] Test three Pi sessions receiving one event but only one claiming each job, failure after an external side effect, restart, offline sessions, loops, timeouts, cancellation and untrusted configs.
+
+## 6. Documentation and release checks
+
+Documentation ships with each feature, not just at the end.
+
+- [ ] `README.md`: installation, quick start for manual users, page navigation, keyboard shortcuts, skills, data location, upgrades, consistent SQLite backup/restore and uninstall.
+- [ ] `docs/configuration.md`: annotated global/project examples, precedence, optional directories, stable keys, workflow roles, status migrations, field types, validation and troubleshooting.
+- [ ] `docs/automation.md`: step-by-step opt-in, rule reference, filter matching, templates, trust, dry runs, job routing, retries, cost limits, logging, cancellation, recovery and disabling automation. Explain what happens when Pi closes and why external actions are not exactly-once.
+- [ ] `docs/events.md`: event catalog, payload examples, ordering/scope, extension listener tutorial and deduplication guidance.
+- [ ] `examples/`: runnable, safe-by-default recipes for each automation option. Include a user-directed move → implementation → review flow and an autonomous workflow with dependency gates, progress comments, failure handling and human intervention.
+- [ ] Validate examples against the actual schemas. Run the manual workflow with automation disabled, then exercise all five integration paths in a temporary project. Smoke-test in Rex and two simultaneous Pi sessions.
+
+## Deferred
+
+Mouse support and a standalone worker are out of scope for this release. Keep the core independent of Pi UI so a later CLI or worker can reuse the same mutation and event paths.
