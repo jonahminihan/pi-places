@@ -18,6 +18,10 @@ Run `npm run test:e2e` from the repository root. This opt-in smoke test uses rea
 4. `rex block call ... resize` requests rows and columns on the unattached test block. Check both the re-rendered text and `size`. Don't attach a client to a running test: client ownership can defer resizing.
 5. Node test teardown kills only the newly created session and removes its temporary directory, including after assertion failures. If interrupted externally, verify the test workspace and IDs before manually closing any orphan. Never restart the server to clean up a test.
 
+## Persisted Pi sessions
+
+`node --test tests/e2e/sessions.test.mjs` opts out of the usual `--no-session` behavior. It creates three temporary JSONL conversations with `SessionManager`, appending a fixture user message directly through the storage API so Pi flushes the file. No message is submitted to a model. Two Rex instances share the workspace and Places database but use distinct session files and Pi config directories. The test checks explicit selection against a directory match, actual `/reload` using a fresh extension marker, branch navigation without summarization, session switching, clearing a selection, and restarting a process with `--session`. It checks both the live footer and the persisted branch entries. `session-probe.ts` supplies only test commands and a status marker.
+
 ## Agent tools and skills
 
 `node --test tests/tools.test.ts` invokes the registered tool callbacks through Pi's argument validator with isolated session identities. It checks project boundaries, event parity, version conflicts, claims, paging, and handoff through a project with custom workflow IDs. `node --test tests/e2e/agent.test.mjs` loads the package in Rex with built-in tools disabled and a test-only probe command to verify active tool and skill discovery. Neither test sends a model request. They verify registrations and mechanics, not LLM decisions or progress timing. Ask before a live model-driven trial.

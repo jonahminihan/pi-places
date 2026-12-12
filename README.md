@@ -55,7 +55,7 @@ Skills start model turns and can make real changes. `places-work` asks for progr
 | Settings | `g` toggles project/global defaults, Enter edits, `j`/`k` move a status, `d` removes a field or status |
 | Forms | Tab/Shift+Tab changes fields, ←/→ cycles choices, Enter inserts a newline in Markdown, Ctrl+S saves, Esc cancels. Confirm discarding changes with `y`. |
 
-An explicit project selection belongs to this Pi session branch. Otherwise the closest directory ancestor wins. A project without a directory can always be selected manually. See [configuration](docs/configuration.md) for status migration, workflow and field examples.
+An explicit project selection belongs to this Pi session branch. It follows branch navigation, `/reload` and resuming a saved session; another Pi session can select a different project. Pi only writes a new session file after a user or assistant message exists, so a session containing only slash commands may not survive exit. Without an explicit selection the closest directory ancestor wins. A project without a directory can always be selected manually. See [configuration](docs/configuration.md) for status migration, workflow and field examples.
 
 ### Moving and editing tickets
 

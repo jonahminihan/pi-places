@@ -11,18 +11,23 @@ function rex(...args) {
 }
 
 // Start the installed Pi CLI directly, never an interactive shell or a user's pane.
-export function startPi(t, { extension, theme, probe, sharedHome } = {}) {
+export function startPi(t, { extension, theme, probe, sharedHome, sessionFile, workspace } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'places-rex-'));
   const home = sharedHome ?? join(root, 'places');
   let session;
+  function stop() {
+    if (!session) return;
+    rex('kill', session);
+    session = undefined;
+  }
   t.after(() => {
-    if (session) rex('kill', session);
+    stop();
     rmSync(root, { recursive: true, force: true, maxRetries: 8 });
   });
   const launcher = process.env.PLACES_PI_LAUNCHER ?? join(homedir(), '.pi', 'agent', 'bin', 'pi-launcher.js');
-  const created = JSON.parse(rex('new', '--json', '--shell=none', '--cwd', root,
+  const created = JSON.parse(rex('new', '--json', '--shell=none', '--cwd', workspace ?? root,
     '--env', `PLACES_HOME=${home}`, '--', process.execPath, launcher,
-    '--agent-dir', join(root, 'pi'), '--offline', '--no-session', probe ? '--no-builtin-tools' : '--no-tools', '--no-mcp',
+    '--agent-dir', join(root, 'pi'), '--offline', ...(sessionFile ? ['--session', sessionFile] : ['--no-session']), probe ? '--no-builtin-tools' : '--no-tools', '--no-mcp',
     '--no-extensions', '--no-skills', '--no-themes', '--no-context-files', '--no-prompt-templates',
     ...(theme ? ['--use-theme', theme] : []), ...(extension ? ['-e', extension] : []), ...(probe ? ['-e', probe] : [])));
   session = created.session_id;
@@ -33,6 +38,7 @@ export function startPi(t, { extension, theme, probe, sharedHome } = {}) {
   const screen = () => call('format', { area: { from: { tag: 'active', x: 0, y: 0 } }, trim: true }).content;
   return {
     home,
+    stop,
     screen,
     send: text => rex('send', ...target, '--', text),
     key: (...keys) => rex('send-key', ...target, ...keys),
