@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { recordEvent, type Origin } from './core.ts';
 import { transaction, type Store } from './database.ts';
 import { readEvents } from './events.ts';
+import { promptMessage, type PromptTarget } from './prompt.ts';
 import { postWebhook } from './webhook.ts';
 import { runCommand } from './command.ts';
 import { rulesFor, signature } from './rules.ts';
@@ -124,6 +125,47 @@ export function deliverNext(store: Store, notify: (message: string) => void) {
     return;
   }
   finishNotification(store, lease, true);
+}
+
+// Never let an arbitrary interactive worker consume another session's model budget.
+// Unroutable prompts expire visibly instead of being replayed in a new session.
+export function deliverPrompt(store: Store, target: PromptTarget) {
+  if (!store.runtimeId) return;
+  const session = target.sessionId();
+  const eligible = `${joined} WHERE j.action='prompt' AND j.state='pending' AND
+    ((e.runtime_id=? AND e.session_id=?) OR e.runtime_id IS NULL OR e.session_id IS NULL OR j.updated_at<=?)
+    ORDER BY j.id LIMIT 1`;
+  const find = () => store.db.prepare(eligible).get(store.runtimeId!, session, Date.now() - 60000);
+  if (!find()) return;
+  const claim = transaction(store.db, () => {
+    const job = find() as unknown as Job & { updated_at: number } | undefined;
+    if (!job) return;
+    const now = Date.now();
+    const [source] = readEvents(store, job.event_id - 1, 1);
+    if (!session || source.runtimeId !== store.runtimeId || source.sessionId !== session || job.updated_at <= now - 60000) {
+      transition(store, job, 'failed', 'Originating Pi session unavailable or delivery expired', now);
+      return;
+    }
+    const lease = { id: job.id, token: randomUUID() };
+    store.db.prepare(`UPDATE hook_runs SET state='leased', owner=?, lease_token=?, lease_until=?, attempts=attempts+1 WHERE id=?`)
+      .run(store.runtimeId!, lease.token, now + leaseMs, job.id);
+    const delivery = start(store, lease, 'prompt');
+    if (delivery?.rule.action.type !== 'prompt') return;
+    return { lease, text: promptMessage(delivery.rule.action, delivery.event, delivery.rule.id) };
+  });
+  if (!claim) return;
+  let failure: string | undefined;
+  try {
+    if (target.sessionId() !== session) failure = 'Originating Pi session unavailable';
+    else if (!target.hasModel()) failure = 'No model selected in originating Pi session';
+    else target.send(claim.text, target.isIdle() ? { expandPromptTemplates: false } :
+      { deliverAs: 'followUp', expandPromptTemplates: false });
+  } catch { failure = 'Pi prompt submission failed'; }
+  transaction(store.db, () => {
+    const now = Date.now();
+    transition(store, owned(store, claim.lease, 'running', now), failure ? 'failed' : 'completed',
+      failure ?? 'Submitted to Pi; model outcome not tracked', now);
+  });
 }
 
 export async function deliverAction(store: Store, kind: 'command' | 'webhook', shutdown: AbortSignal) {

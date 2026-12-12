@@ -73,6 +73,42 @@ To use [Windows PowerShell](../examples/record-event.ps1) instead, substitute th
 
 One command at a time runs across the database, in an interactive Places instance. `timeoutMs` is 100–20000 (default 10000); `retries` is 0–3 (default 0), with 1, 2 and 4 second delays. A failure or timeout may occur **after** an effect. Keep retries off unless the receiver deduplicates by key; the demo scripts append and do not deduplicate. Activity → Jobs → Enter requests cancellation of a running command. Shutdown, timeout, disabling the rule or revoking approval also request termination. Termination targets the direct child, not descendants. Avoid launching detached work. Check for partial effects before retrying.
 
+## Current-session prompts
+
+**Approving a prompt allows Places to start model turns and use tools without asking again.** The turn runs with the originating Pi session's current model, conversation, working directory and tool permissions. It can spend tokens and change files. It does not open a separate agent or switch directories. Review the workspace before using this on a directory-free project. Each matching edit can submit a separate turn, including bulk status migrations. There is no spending cap here; prefer narrow filters and revoke approval before bulk changes.
+
+### Example: suggest review checks
+
+Add this rule to the project `hooks` array. It starts disabled. Replace `review` with the project's actual status ID.
+
+```json
+{
+  "id": "review-checks", "enabled": false,
+  "event": "places:task.status_changed",
+  "when": { "to": "review", "source": "ui" },
+  "action": {
+    "type": "prompt",
+    "text": "Read {{ticket}} with places_task_get. If still in review, suggest three checks. Do not edit files or tickets."
+  }
+}
+```
+
+For Markdown instead, copy [review-prompt.md](../examples/review-prompt.md) into `<PLACES_HOME>/prompts/review.md` and replace the action with:
+
+```json
+{ "type": "prompt", "template": "review.md" }
+```
+
+Use exactly one of `text` or `template`. Templates are regular UTF-8 files in the prompts directory, not arbitrary paths or symlinks. Use 1–80 letters, digits, `_` or `-` followed by `.md`. Both formats must be nonempty and at most 16 KiB. Supported placeholders are `{{ticket}}` (e.g. `PL-42`), `{{project}}` (`PL`) and `{{event}}` (full channel). Ticket titles, descriptions, comments and custom fields are not interpolated. Places prefixes the rule ID, ticket key and event ID and reminds the model not to treat ticket data as instructions. This is guidance, not a tool sandbox.
+
+1. Set the rule's `enabled` to `true`, refresh project Settings with `r`, and press Enter on the prompt rule. Review the resolved text, filters and model cost warning. Tab, type `TRUST` and save only if you want automatic model turns. Editing the Markdown content or rule changes the fingerprint and requires fresh approval. Enter on a trusted rule revokes it.
+2. Enable global automation after reviewing the other projects. Move a ticket to review in the intended interactive Pi session. The prompt appears as a user message in that conversation. While busy, Pi queues it as a `followUp`, not a steering message. Pi command and prompt-template expansion are disabled. Only direct user edits from the Places UI or slash command are eligible; agent tool writes and child events do not trigger prompts.
+3. Check Activity → Jobs. `completed` means Places submitted the message to Pi, **not** that a model replied or finished the work. Pi may reject or intercept the message later. Prompts and replies may persist in Pi conversation history, not the Places job outcome. After submission manage queued turns and interruptions in Pi. Revoking trust cannot recall a submitted message.
+
+### Routing and failures
+
+Both the runtime ID and session ID must match the originating edit. A different Pi process cannot pick up the prompt, even when it opens the same project or resumes the same conversation. If no model is selected the job fails. If the original runtime disappears, a live interactive worker marks the pending job failed after 60 seconds; if all are closed this check waits until Pi runs again. No automatic retry or rerouting occurs. A manual retry is still pinned to the original IDs. If the original process is gone, inspect the ticket and start a new turn yourself instead.
+
 ## HTTP webhooks
 
 A webhook sends the **full event** to one approved destination. This can include ticket descriptions, properties, actor and session IDs, and both previous and current values. Use a test project with synthetic data first. Review the destination, matching criteria and data policy before approval. Never put tokens in a URL, ticket or rule.

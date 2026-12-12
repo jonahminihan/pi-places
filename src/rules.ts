@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { resolvePrompt, type PromptAction } from './prompt.ts';
 import { destination } from './webhook.ts';
 import type { Store } from './database.ts';
 import { readEvents, type PlacesEvent } from './events.ts';
@@ -13,7 +14,7 @@ type Scalar = string | number | boolean | null;
 export type CommandAction = { type: 'command'; executable: string; args: string[]; timeoutMs?: number; retries?: number };
 export type WebhookAction = { type: 'webhook'; url: string; bearerEnv?: string; timeoutMs?: number; retries?: number };
 export type Rule = {
-  id: string; enabled: true; event: string; action: { type: 'notify' } | CommandAction | WebhookAction;
+  id: string; enabled: true; event: string; action: { type: 'notify' } | CommandAction | WebhookAction | PromptAction;
   when?: { from?: Choice; to?: Choice; actor?: Choice; source?: Choice; ready?: boolean;
     properties?: Record<string, Scalar | Scalar[]> };
 };
@@ -41,11 +42,12 @@ export function notificationRule(raw: unknown) {
 }
 
 // Fail closed: misspelled filters must not broaden a rule.
-export function parseRule(raw: unknown): Rule | undefined {
+export function parseRule(raw: unknown, home?: string): Rule | undefined {
   if (!object(raw) || !only(raw, ['id','enabled','event','when','action']) || raw.enabled !== true ||
       typeof raw.id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(raw.id) ||
-      typeof raw.event !== 'string' || !triggers.has(raw.event) || !object(raw.action) ||
-      !validAction(raw.action)) return;
+      typeof raw.event !== 'string' || !triggers.has(raw.event) || !object(raw.action)) return;
+  const prompt = raw.action.type === 'prompt' ? resolvePrompt(raw.action, home) : undefined;
+  if (!prompt && !validAction(raw.action)) return;
   const when = raw.when === undefined ? {} : raw.when;
   if (!object(when) || !only(when, ['from','to','ready','actor','source','properties'])) return;
   for (const key of ['from','to','source','actor']) {
@@ -58,11 +60,13 @@ export function parseRule(raw: unknown): Rule | undefined {
       if (!choices(spec).length || choices(spec).some(v => v !== null && !['string','number','boolean'].includes(typeof v))) return;
     }
   }
-  return raw as Rule;
+  return prompt ? { ...raw as Rule, action: prompt } : raw as Rule;
 }
 
 export function matchesRule(rule: Rule, event: PlacesEvent) {
   if (event.type !== rule.event || !event.task) return false;
+  // Prompt turns must not trigger more prompt turns through agent writes.
+  if (rule.action.type === 'prompt' && (event.actor !== 'user' || !['ui','command'].includes(event.source) || event.parentEventId !== null)) return false;
   const w = rule.when ?? {};
   const { before, after } = event.changes;
   const matches = (spec: Choice | undefined, value: unknown) => spec === undefined || choices(spec).includes(value);
@@ -99,7 +103,7 @@ export function rulesFor(store: Store, projectId: number): Rule[] {
     const ids = new Set<string>();
     const rules: Rule[] = [];
     for (const hook of hooks) {
-      const rule = parseRule(hook);
+      const rule = parseRule(hook, store.home);
       if (!rule) continue;
       if (ids.has(rule.id)) return [];
       ids.add(rule.id);

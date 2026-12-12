@@ -8,7 +8,7 @@ import test, { type TestContext } from 'node:test';
 import { createProject, createTask } from '../src/core.ts';
 import { openStore, transaction } from '../src/database.ts';
 import { type DeliveredEvent, eventCursor, latestEvent, readEvents } from '../src/events.ts';
-import { controlJob, deliverAction, deliverNext, finishNotification, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
+import { controlJob, deliverAction, deliverNext, deliverPrompt, finishNotification, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
 import { projects } from '../src/projects.ts';
 import { enqueueMatches, notificationRule, parseRule, setTrust } from '../src/rules.ts';
 import { saveSettings, settings } from '../src/settings.ts';
@@ -159,6 +159,95 @@ test('expired reservations can be reclaimed but interrupted delivery is ambiguou
   controlJob(b, 1, 1, 'cancel', actor);
   assert.throws(() => startNotification(a, lease), /lease/);
   assert.equal(jobs()[0].state, 'canceled');
+});
+
+async function prompts(t: TestContext) {
+  const env = await setup(t);
+  const { a, project } = env;
+  env.enable();
+  const configure = (action: Record<string, string>) => {
+    const hook = { ...rule, action: { type: 'prompt', ...action } };
+    const edit = settings(a, project);
+    saveSettings(a, edit, { ...edit.config, hooks: [hook] });
+    const parsed = parseRule(hook, a.home);
+    assert.ok(parsed);
+    return parsed;
+  };
+  const sent: [string, unknown][] = [];
+  const target = { sessionId: () => 's1', isIdle: () => true, hasModel: () => true,
+    send: (text: string, options: unknown) => { sent.push([text, options]); } };
+  return { ...env, configure, target, sent };
+}
+
+test('prompts require approval and both origin IDs, use follow-up while busy and never expand Pi commands', async t => {
+  const { a, b, configure, target, sent, move, create, jobs } = await prompts(t);
+  const hook = configure({ text: '/inspect {{ticket}} in {{project}} after {{event}}' });
+  move(create());
+  assert.equal(jobs().length, 0);
+  setTrust(a, 1, hook, true);
+  move(create());
+  deliverPrompt(b, target);
+  deliverPrompt(a, { ...target, sessionId: () => 's2' });
+  assert.equal(jobs()[0].state, 'pending');
+  assert.equal(jobs()[0].attempts, 0);
+  deliverPrompt(a, { ...target, isIdle: () => false });
+  deliverPrompt(a, target);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][0], /^\[Places automation: ready · PL-2/);
+  assert.match(sent[0][0], /\/inspect PL-2 in PL after places:task.status_changed$/);
+  assert.deepEqual(sent[0][1], { deliverAs: 'followUp', expandPromptTemplates: false });
+  assert.equal(jobs()[0].state, 'completed');
+  move(create());
+  deliverPrompt(a, target);
+  assert.deepEqual(sent[1][1], { expandPromptTemplates: false });
+  assert.doesNotMatch(JSON.stringify([jobs(), readEvents(a, 0)]), /\/inspect/);
+});
+
+test('prompt failures are visible, redacted and never fall back to another Pi session', async t => {
+  const { a, b, configure, target, sent, move, create, jobs } = await prompts(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  setTrust(a, 1, configure({ text: 'Review {{ticket}}' }), true);
+  move(create());
+  deliverPrompt(a, { ...target, hasModel: () => false });
+  assert.match(String(jobs()[0].outcome), /No model/);
+  move(create());
+  deliverPrompt(a, { ...target, send: () => { throw new Error('secret error'); } });
+  assert.equal(jobs()[1].state, 'failed');
+  move(create());
+  t.mock.timers.tick(61000);
+  deliverPrompt(b, target);
+  deliverPrompt(a, target);
+  assert.match(String(jobs()[2].outcome), /unavailable/);
+  assert.equal(sent.length, 0);
+  assert.doesNotMatch(JSON.stringify([jobs(), readEvents(a, 0)]), /secret error/);
+});
+
+test('Markdown prompt content is part of trust; invalid templates, unsafe substitutions and agent loops fail closed', async t => {
+  const { a, configure, target, sent, move, create, jobs, project } = await prompts(t);
+  const file = join(a.home, 'prompts', 'review.md');
+  writeFileSync(file, '# Review {{ticket}}');
+  const hook = configure({ template: 'review.md' });
+  setTrust(a, 1, hook, true);
+  move(create());
+  writeFileSync(file, 'Changed instructions');
+  deliverPrompt(a, target);
+  assert.equal(jobs()[0].state, 'canceled');
+  move(create());
+  assert.equal(jobs().length, 1);
+  for (const extra of [{ template: '../review.md' }, { template: 'missing.md' }, { text: '{{description}}' },
+    { text: 'x', template: 'review.md' }, { text: 'ok', retries: 1 }]) {
+    assert.equal(parseRule({ ...hook, action: { type: 'prompt', ...extra } }, a.home), undefined);
+  }
+  const edit = settings(a, project);
+  const broad = { ...rule, when: { to: 'todo' }, action: { type: 'prompt', template: 'review.md' } };
+  saveSettings(a, edit, { ...edit.config, hooks: [broad] });
+  setTrust(a, 1, parseRule(broad, a.home)!, true);
+  updateTask(a, create(), 1, { status: 'todo' }, { ...actor, source: 'tool' });
+  assert.equal(jobs().length, 1);
+  move(create());
+  deliverPrompt(a, target);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0][0], /Changed instructions$/);
 });
 
 const deliverCommand = (store: Awaited<ReturnType<typeof openStore>>, signal: AbortSignal) => deliverAction(store, 'command', signal);

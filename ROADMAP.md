@@ -78,7 +78,8 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] **Notification hooks:** opt-in JSON and Settings rules, committed event matching, job history, pending cancellation and confirmed manual retry. Verified three concurrent Rex sessions see one event each and execute one notification.
 - [x] **Extension events:** document and test `pi.events.on` listeners with typed payloads, local versus remote delivery and cleanup.
 - [x] **Command hooks:** executable plus argument array, JSON stdin and documented environment variables. No shell interpolation of ticket data. Include PowerShell and cross-platform examples.
-- [ ] **Current-session prompts:** inline prompts or Markdown templates, routed only to the intended session. Queue follow-ups while busy; surface unavailable targets instead of hijacking another session.
+- [x] **Current-session prompts:** inline prompts or Markdown templates, routed only to the intended session. Queue follow-ups while busy; surface unavailable targets instead of hijacking another session.
+- [ ] Verify live prompt submission and follow-up with a model after approval. Offline checks cover routing with a recording sender and real Settings approval/revocation in Rex.
 - [ ] **Background Pi agents:** publish agent outcomes, compare SDK and CLI isolation, then implement independent sessions, explicit project workspace, model/tool policy, bounded concurrency, cancellation, progress comments, claim recovery and final results. Require a workspace choice for filesystem work on directory-free projects. Evaluate Git worktrees for parallel edits.
 - [x] **HTTP webhooks:** opt-in destinations, JSON events, secret references, timeouts, bounded retries and idempotency headers. Include a local receiver example.
 - [ ] Activity page: show event history, queued/running/failed jobs, agent progress, redacted output, cancel and manual retry. Surface pending jobs after restart.

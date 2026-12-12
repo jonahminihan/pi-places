@@ -61,6 +61,12 @@ export default function places(pi: ExtensionAPI) {
     bridge = await startBridge(runtimeId, {
       emit: payload => pi.events.emit(payload.type, payload),
       notify: ctx.mode === 'tui' ? message => ctx.ui.notify(message, 'info') : undefined,
+      prompt: ctx.mode === 'tui' ? {
+        sessionId: () => ctx.sessionManager.getSessionId(),
+        hasModel: () => !!ctx.model,
+        isIdle: () => ctx.isIdle(),
+        send: (text, options) => pi.sendUserMessage(text, options),
+      } : undefined,
       report: error => console.error('Places event bridge:', error),
     });
     await refresh(event, ctx);

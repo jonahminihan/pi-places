@@ -3,11 +3,13 @@ import { join } from 'node:path';
 import { placesHome } from './config.ts';
 import { openStore, type Store } from './database.ts';
 import { eventCursor, type DeliveredEvent } from './events.ts';
-import { deliverAction, deliverNext } from './jobs.ts';
+import type { PromptTarget } from './prompt.ts';
+import { deliverAction, deliverNext, deliverPrompt } from './jobs.ts';
 
 interface BridgeOptions {
   emit: (event: DeliveredEvent) => void;
   notify?: (message: string) => void;
+  prompt?: PromptTarget;
   report: (error: unknown) => void;
 }
 
@@ -37,6 +39,7 @@ export async function startBridge(runtimeId: string, options: BridgeOptions) {
         drain = eventCursor(store, options.emit, 0);
       }
       drain!();
+      if (options.prompt) deliverPrompt(store, options.prompt);
       if (options.notify) {
         deliverNext(store, options.notify);
         for (const kind of ['command','webhook'] as const) {

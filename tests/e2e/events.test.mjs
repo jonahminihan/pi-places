@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -103,5 +103,23 @@ test('webhook requires Settings approval before Pi can deliver to the loopback e
     assert.equal(received.length, 1);
     assert.equal(received[0].ticket, 'WH-2');
     assert.equal(received[0].key, `places:${received[0].id}:local-only`);
+
+    // Exercise the cost warning and revocation, never submit a model turn.
+    copyFileSync(resolve('examples/review-prompt.md'), join(pi.home, 'prompts', 'review.md'));
+    const next = settings(store, projects(store)[0]);
+    saveSettings(store, next, { ...next.config, hooks: [{ id: 'review', enabled: true, event: 'places:task.status_changed',
+      when: { to: 'review' }, action: { type: 'prompt', template: 'review.md' } }] });
+    pi.key('r');
+    await pi.waitFor('prompt approval row', s => s.includes('› prompt · review · on · needs approval'));
+    pi.key('enter');
+    await pi.waitFor('model cost warning', s => s.includes('Review prompt · may spend tokens and run tools'));
+    pi.key('tab');
+    pi.send('TRUST');
+    pi.key('ctrl+s');
+    await pi.waitFor('prompt trusted', s => s.includes('prompt · review · on · trusted'));
+    pi.key('enter', 'y');
+    await pi.waitFor('revoked', s => s.includes('Trust revoked'));
+    assert.equal(store.db.prepare("SELECT count(*) AS n FROM hook_trust WHERE hook_id='review'").get().n, 0);
+    assert.equal(store.db.prepare("SELECT count(*) AS n FROM hook_runs WHERE action='prompt'").get().n, 0);
   } finally { store.db.close(); }
 });

@@ -71,13 +71,15 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
   if (project) {
     const hooks = c.hooks ?? [];
     for (const hook of hooks) {
-      const rule = parseRule({ ...hook, enabled: true });
+      const rule = parseRule({ ...hook, enabled: true }, store.home);
       if (!rule) {
         rows.push({ text: `Invalid hook · ${hook.id ?? '(missing ID)'} · ignored` });
         continue;
       }
       if (rule.action.type !== 'notify') {
         const approved = trusted(store, project.id, rule);
+        const warning = rule.action.type === 'prompt' ? 'Review prompt · may spend tokens and run tools' :
+          rule.action.type === 'webhook' ? 'Review webhook · sends full event data' : 'Review command · runs as you';
         const preview = JSON.stringify(rule, null, 2).replace(/[^\x20-\x7e\n]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
         const change = () => {
           setTrust(store, project.id, rule, !approved);
@@ -86,7 +88,7 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
         rows.push({ text: `${rule.action.type} · ${rule.id} · ${hook.enabled === true ? 'on' : 'off'} · ${approved ? 'trusted' : 'needs approval'}`,
           open: () => approved ? ui.confirm(`Revoke trust for ${rule.id}?`, change) : hook.enabled !== true ?
             ui.saved('Enable the rule in project JSON before reviewing it') :
-            ui.form(form(rule.action.type === 'webhook' ? 'Review webhook · sends full event data' : 'Review command · runs as you', [['Definition', preview, { multiline: true }], ['Type TRUST to approve']],
+            ui.form(form(warning, [['Definition', preview, { multiline: true }], ['Type TRUST to approve']],
               ([definition, answer]) => {
                 if (definition !== preview || answer !== 'TRUST') throw new Error('Leave the definition unchanged and type TRUST');
                 change();
