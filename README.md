@@ -1,6 +1,6 @@
 # Places
 
-Try `node examples/pipeline.ts` for a [disposable offline rehearsal](examples/README.md) of dependency checks, failed edits, retry and independent review. It needs no model or credentials.
+Try `node examples/pipeline.ts` for a [disposable offline rehearsal](examples/README.md) of dependency checks, failed edits, retry and independent review. Add `--auto-review` to rehearse the optional automatic handoff. Both versions leave acceptance to you and need no model or credentials.
 
 A local-first Pi package for projects and tickets. `/places` opens Projects, Board, Activity and Settings in one keyboard-driven interface. Board is an interactive Kanban view. Manage tickets in conversation using 11 Pi tools and five skills. Subscribe to [live events](docs/events.md) or set up [opt-in automation](docs/automation.md): notifications, local commands, webhooks, current-session prompts and [independent background Pi agents](docs/automation.md#independent-background-pi-agents).
 

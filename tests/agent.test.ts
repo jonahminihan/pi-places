@@ -49,6 +49,51 @@ test('offline pipeline gates dependencies, recovers from failure and waits for h
   assert.match(steps.at(-1)!, /Human decision/);
 });
 
+test('opt-in handoff queues an independent read-only review but never accepts it', async () => {
+  const steps = await pipeline(true);
+  assert.match(steps[2], /Automatic review queued/);
+  assert.match(steps[3], /Human decision/);
+});
+
+test('handoff pins a noncompleted review role and requires a real saved change', async t => {
+  const { a, hook, action, file, run, jobs } = await setup(t);
+  const policy = { ...action, role: 'working', reviewStatus: 'check' };
+  for (const bad of [{ role: 'review' }, { tools: ['read'] }, { reviewStatus: true }]) {
+    assert.equal(parseRule({ ...hook, action: { ...policy, ...bad } }), undefined);
+  }
+  const raw = { ...hook, action: policy };
+  const project = projects(a)[0];
+  const configure = (review: string, completed = ['done']) => {
+    const edit = settings(a, project);
+    saveSettings(a, edit, { ...edit.config, hooks: [raw],
+      statuses: [...edit.config.statuses.filter(s => s.id !== 'check'), { id: 'check', label: 'Check' }],
+      workflow: { ...edit.config.workflow!, review, completed } });
+  };
+  setTrust(a, project.id, parseRule(raw)!, true);
+  for (const scenario of ['wrong', 'completed', 'drift', 'unchanged', 'conflict', 'success']) {
+    configure(scenario === 'wrong' ? 'review' : 'check', scenario === 'completed' ? ['done', 'check'] : ['done']);
+    const { id } = createTask(a, 'PL', { name: scenario, status: 'inprogress', ready: true }, actor);
+    let started = false;
+    await run(async ({ files }) => {
+      started = true;
+      files.edit('sample.txt', scenario === 'unchanged' ? files.read('sample.txt') : 'replacement');
+      if (scenario === 'conflict') writeFileSync(file, 'external');
+      if (scenario === 'drift') configure('review');
+      return 'Report';
+    });
+    assert.equal(started, !['wrong', 'completed'].includes(scenario), scenario);
+    const success = scenario === 'success';
+    assert.equal(getTask(a, id).status, success ? 'check' : 'inprogress', scenario);
+    assert.equal(readFileSync(file, 'utf8'), success ? 'replacement' : scenario === 'conflict' ? 'external' : 'original');
+    const moves = a.db.prepare("SELECT source,parent_event_id FROM events WHERE taskid=? AND type='places:task.status_changed'").all(id);
+    assert.equal(moves.length, Number(success));
+    if (success) {
+      assert.equal(moves[0].source, 'agent');
+      assert.equal(moves[0].parent_event_id, jobs().at(-1)!.event_id);
+    }
+  }
+});
+
 test('real SDK creates isolated, in-memory sessions with exact tool policy without a model request', async t => {
   const { a, action, create, shutdown } = await setup(t);
   const runtime = await ModelRuntime.create({ authPath: join(a.home, 'auth.json'), modelsPath: null,

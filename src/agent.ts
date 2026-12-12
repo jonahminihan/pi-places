@@ -6,17 +6,19 @@ import type { Ticket } from './tickets.ts';
 export type AgentAction = {
   type: 'agent'; provider: string; model: string; instruction: string;
   role: 'available' | 'working' | 'review'; timeoutMs: number; maxTurns: number;
-  tools: ('read' | 'edit')[]; workspace?: string; files?: string[];
+  tools: ('read' | 'edit')[]; workspace?: string; files?: string[]; reviewStatus?: string;
 }
 
 export function validAgent(a: Record<string, unknown>) {
-  const keys = ['type','provider','model','instruction','role','timeoutMs','maxTurns','tools','workspace','files'];
+  const keys = ['type','provider','model','instruction','role','timeoutMs','maxTurns','tools','workspace','files','reviewStatus'];
   const id = (v: unknown) => typeof v === 'string' && /^[\w.:/-]{1,150}$/.test(v);
   const bounded = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
   if (!Object.keys(a).every(k => keys.includes(k)) || !id(a.provider) || !id(a.model) ||
       typeof a.instruction !== 'string' || !a.instruction.trim() || a.instruction.length > 8192 ||
       typeof a.role !== 'string' || !['available','working','review'].includes(a.role) ||
       !bounded(a.timeoutMs, 1000, 3600000) || !bounded(a.maxTurns, 1, 50) || !Array.isArray(a.tools)) return false;
+  if ('reviewStatus' in a && (a.role !== 'working' || !a.tools.includes('edit') ||
+      typeof a.reviewStatus !== 'string' || !a.reviewStatus.trim())) return false;
   if (!a.tools.length) return a.workspace === undefined && a.files === undefined;
   if (a.tools[0] !== 'read' || a.tools.length > 2 || (a.tools.length === 2 && a.tools[1] !== 'edit')) return false;
   return typeof a.workspace === 'string' && isAbsolute(a.workspace) && !/[\x00-\x1f\x7f-\x9f]/.test(a.workspace) &&
@@ -52,6 +54,7 @@ export function agentFiles(action: AgentAction) {
           !text.trim() || text.includes('\0') || Buffer.byteLength(text) > 65536) throw new Error('Edit not allowed');
       staged = { file, text };
     },
+    hasChange() { return !!staged && staged.text !== snapshots.get(staged.file); },
     commit() {
       if (!staged) return;
       const { file, text } = staged;

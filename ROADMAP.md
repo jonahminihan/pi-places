@@ -95,7 +95,7 @@ Documentation ships with each feature, not just at the end.
 - [x] `docs/automation.md`: step-by-step opt-in, rule reference, filter matching, templates, trust, dry runs, job routing, retries, cost limits, logging, cancellation, recovery and disabling automation. Explain what happens when Pi closes and why external actions are not exactly-once.
 - [x] `docs/events.md`: event catalog, payload examples, ordering/scope, extension listener tutorial and deduplication guidance.
 - [x] `examples/`: safe-by-default recipes for each option, human-directed implementation/review instructions and a runnable offline pipeline with dependency gates, staged edits, failure recovery, independent review and human handoffs.
-- [ ] Evaluate automatic implementation → review transitions separately. The verified pipeline automates each stage but requires explicit status moves; no automatic acceptance or merge.
+- [x] Optional implementation → review handoff via an approved working agent's `reviewStatus`. Verified manual and automatic paths with scripted agents, including workflow drift and write conflicts. Independent review is separately approved; no automatic acceptance or merge.
 - [x] Validate examples against the actual schemas. Run the manual workflow with automation disabled, then exercise all five integration paths in a temporary project. Smoke-test in Rex and two simultaneous Pi sessions. Offline release checks use a recording prompt sender, scripted agent and loopback HTTP; live trials remain separate.
 
 ## Deferred

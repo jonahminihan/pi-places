@@ -1,7 +1,7 @@
 import { agentFiles, type AgentRunner } from './agent.ts';
 import { assertClaim, changeClaim, claimNext } from './claims.ts';
 import { dependencies } from './dependencies.ts';
-import { activeTask, addComment } from './tickets.ts';
+import { activeTask, addComment, configFor, updateTask } from './tickets.ts';
 import { randomUUID } from 'node:crypto';
 import { recordEvent, type Origin } from './core.ts';
 import { transaction, type Store } from './database.ts';
@@ -266,8 +266,19 @@ export async function deliverAgent(store: Store, shutdown: AbortSignal, run: Age
     const action = delivery.rule.action;
     const job = owned(store, lease, 'leased', Date.now());
     const origin = agentOrigin(job);
+    const handoffAllowed = () => {
+      if (!action.reviewStatus) return true;
+      const task = activeTask(store, job.taskid);
+      const roles = configFor(store, task).workflow;
+      return roles?.working === task.status && roles.review === action.reviewStatus &&
+        roles.review !== roles.working && !roles.completed.includes(roles.review);
+    };
     let claim;
     try {
+      if (!handoffAllowed()) {
+        transition(store, job, 'failed', 'Check working and review status assignments', Date.now());
+        return;
+      }
       claim = claimNext(store, delivery.event.project.key, origin, { taskId: job.taskid, role: action.role, leaseMs });
     } catch {
       transition(store, job, 'failed', 'Could not claim; check project workflow role', Date.now());
@@ -279,7 +290,7 @@ export async function deliverAgent(store: Store, shutdown: AbortSignal, run: Age
     }
     transition(store, job, 'running', null, Date.now());
     addComment(store, job.taskid, `Started ${action.role} work · ${action.provider}/${action.model}.`, origin);
-    return { claim, action, origin };
+    return { claim, action, origin, handoffAllowed };
   });
   if (!work) return;
   const { claim, action, origin } = work;
@@ -292,7 +303,7 @@ export async function deliverAgent(store: Store, shutdown: AbortSignal, run: Age
     if (job.cancel_requested || !rulesFor(store, job.projectid).some(r => r.id === job.hook_id && signature(r) === job.signature)) return false;
     try {
       assertClaim(store, id, claim.token, origin);
-      return activeTask(store, id).version === claim.task.version && !dependencies(store, id).effectivelyBlocked;
+      return activeTask(store, id).version === claim.task.version && !dependencies(store, id).effectivelyBlocked && work.handoffAllowed();
     } catch { return false; }
   };
   const watch = setInterval(() => {
@@ -336,10 +347,19 @@ export async function deliverAgent(store: Store, shutdown: AbortSignal, run: Age
     if (!permitted || shutdown.aborted || stop.signal.aborted) {
       state = 'canceled'; outcome = 'Stopped or ticket/approval changed';
     } else if (timeout.aborted) outcome = 'Agent timed out';
-    else if (report && files) {
+    else if (report && files && action.reviewStatus && !files.hasChange()) {
+      outcome = 'No changed file for review; handoff skipped';
+    } else if (report && files) {
       try {
-        const file = files.commit();
+        // The move and any matching jobs stay invisible until commit. Roll them
+        // back together if the staged replacement fails its final content check.
+        const staged = files;
+        const file = transaction(store.db, () => {
+          if (action.reviewStatus) updateTask(store, id, claim.task.version, { status: action.reviewStatus }, origin);
+          return staged.commit();
+        });
         outcome = file ? `Updated ${file}` : 'No file changes';
+        if (action.reviewStatus) outcome += `; moved to ${action.reviewStatus}`;
         state = 'completed';
       } catch { outcome = 'File changed or could not be saved'; }
     }

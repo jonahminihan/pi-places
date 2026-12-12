@@ -14,7 +14,7 @@ import { parseRule } from '../src/rules.ts';
 import { saveSettings, settings } from '../src/settings.ts';
 import { getTask, listComments, updateTask } from '../src/tickets.ts';
 
-export async function pipeline() {
+export async function pipeline(autoReview = false) {
   const root = mkdtempSync(join(tmpdir(), 'places-pipeline-'));
   const store = await openStore(join(root, 'home'), 'offline-demo');
   try {
@@ -27,6 +27,10 @@ export async function pipeline() {
     const project = projects(store)[0];
     const edit = settings(store, project);
     const hooks = JSON.parse(readFileSync(new URL('pipeline.json', import.meta.url), 'utf8'));
+    if (autoReview) {
+      hooks[0].action.reviewStatus = 'review';
+      hooks[1].when.source = 'agent';
+    }
     for (const hook of hooks) {
       assert.equal(hook.enabled, false);
       hook.action.workspace = workspace;
@@ -73,12 +77,19 @@ export async function pipeline() {
       files.edit('note.md', 'The board works offline.');
       return 'Added an offline-mode note. Please check the wording.';
     });
-    assert.equal(latest().state, 'completed');
-    assert.equal(latest().attempts, 2);
-    assert.equal(getTask(store, ticket.id).status, 'inprogress');
-    steps.push('Manual retry: implementation saved. Awaiting review handoff.');
-
-    move(ticket.id, 'review');
+    const implementation = jobHistory(store, project.id).find(j => j.hook_id === 'implement-note' && j.state === 'completed');
+    assert.equal(implementation?.attempts, 2);
+    assert.equal(currentClaim(store, ticket.id), undefined);
+    if (autoReview) {
+      assert.equal(getTask(store, ticket.id).status, 'review');
+      steps.push('Manual retry: implementation saved. Automatic review queued.');
+    } else {
+      assert.equal(getTask(store, ticket.id).status, 'inprogress');
+      steps.push('Manual retry: implementation saved. Awaiting review handoff.');
+      move(ticket.id, 'review');
+    }
+    assert.equal(latest().hook_id, 'review-note');
+    assert.equal(latest().state, 'pending');
     await deliverAgent(store, signal, async ({ files }) => {
       assert.equal(files.read('note.md'), 'The board works offline.');
       assert.throws(() => files.edit('note.md', 'Not permitted'));
@@ -96,4 +107,4 @@ export async function pipeline() {
   }
 }
 
-if (import.meta.main) console.log((await pipeline()).join('\n'));
+if (import.meta.main) console.log((await pipeline(process.argv.includes('--auto-review'))).join('\n'));

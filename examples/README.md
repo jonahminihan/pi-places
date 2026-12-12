@@ -27,6 +27,12 @@ Leave global automation **off**. Use `/places` to create a ready ticket with cle
 2. Inspect the diff and ticket comments. In a separate Pi session with access to the same changes: “Use places-review on DEMO-2. Verify the acceptance criteria independently. Post the evidence and remaining risks, release the review claim, and leave the final decision to me.”
 3. Check the review before moving the ticket to Done. If a check fails, record the reason, correct the issue and request another review.
 
+## Optional automatic handoff
+
+Run `node examples/pipeline.ts --auto-review` to rehearse the same retry with an automatic move into review. Both agents are scripted. Without the flag, a simulated user makes the move.
+
+For a real opt-in pipeline, follow the setup below with two edits **before approving**: add `"reviewStatus": "review"` to the implementation action (use the actual review status ID), and change the review rule's `when.source` from `"ui"` to `"agent"`. Keep the other filters and read-only reviewer tools. The implementation move now replaces the manual move in step 5. Review can consume model calls immediately after implementation, without a second confirmation. Inspect both reports and the diff yourself before accepting. To restore the manual gate, revert both edits and review the approvals again.
+
 ## Automated work with human handoffs
 
 This version can **spend tokens, disclose ticket/file contents to a provider and edit a file**. Use a disposable workspace and synthetic data. The two [pipeline rules](pipeline.json) ship disabled with a deliberately invalid workspace placeholder. They automate each stage, not the decision to advance the ticket.

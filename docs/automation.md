@@ -146,6 +146,12 @@ Both the runtime ID and session ID must match the originating edit. A different 
 
 ### Policy and filesystem access
 
+**Optional handoff to review.** By default the worker never moves a ticket. Only a `working` agent with `tools: ["read", "edit"]` can set `action.reviewStatus` to the exact status ID assigned to `workflow.review`. This ID is part of the approved definition. It must differ from `workflow.working` and must not be completed. Places checks those roles before launch and again before saving. A changed role cannot silently redirect the move.
+
+A nonempty report and a changed file are required. This is a request for review, not proof the implementation is correct or that tests passed. A failed save rolls back the proposed move and its jobs. SQLite cannot roll back a filesystem rename after a crash: inspect the file and Activity before retrying interrupted work.
+
+The move emits a normal `places:task.status_changed` event with source `agent` and the original trigger as parent. **Check all matching rules**: even rules without a source filter can run, including other paid jobs. An independent review requires a separately enabled and approved rule matching this move; otherwise the ticket waits for manual review. See the [offline example](../examples/README.md#optional-automatic-handoff). Nothing accepts or merges changes automatically.
+
 `role` is `available`, `working` or `review`. It is a **claim gate** evaluated against the configured workflow, not a status update. The agent receives the approved instruction and ticket key, name, description and status. It does not inherit the interactive chat, Pi tools, shell, MCP, project instructions, extensions, skills or prompt templates. The provider and model are required; there is no fallback to the interactive model. Any interactive Places process sharing the database may host the job using its Pi model configuration and credentials. Use consistent trusted provider settings across those processes.
 
 For filesystem work, replace `tools: []` with these fields **inside the action**, using the exact canonical absolute path to your own workspace. The project directory is never inferred:
