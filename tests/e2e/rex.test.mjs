@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { startPi } from './rex.mjs';
 
@@ -42,11 +42,13 @@ test('Places pages, directory-free creation, status editing and selection persis
   assert.equal(panel.match(/◆ No project/g)?.length, 1);
   pi.key('n');
   await see('New project');
+  pi.resize(140, 40);
+  await see(`Directory (optional): ${dirname(pi.home)}`);
   pi.send('RX');
   pi.key('tab');
   pi.send('Rex demo');
   await see('Rex demo');
-  pi.key('ctrl+s');
+  pi.key('tab', 'ctrl+u', 'ctrl+s');
   await see('[Board]');
   pi.key('tab');
   await see('RX · Rex demo');
@@ -88,7 +90,8 @@ test('Light theme: project editing, discard protection, search, scope switching 
   pi.key('enter');
   await see('[Board]');
   pi.key('tab', 'e');
-  await see('Edit UI');
+  const edit = await see('Edit UI');
+  assert.match(edit, /Directory \(optional\): +│/);
   pi.send(' ignored');
   pi.key('escape');
   await see('Discard changes?');

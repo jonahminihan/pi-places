@@ -70,7 +70,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
     }
     function editProject(previous?: Project) {
       const fields = settings(store, previous).config.fields?.projects ?? {};
-      open(projectForm(previous, fields, values => {
+      open(projectForm(previous, fields, ctx.cwd, values => {
         if (previous) {
           updateProject(store, previous, values, origin);
           saved('Project saved');

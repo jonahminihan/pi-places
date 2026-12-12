@@ -38,6 +38,8 @@ This is a complete `config.json` for a **new test home**. Use strict JSON withou
 
 In Projects, press `n`, enter a stable key (e.g. `WEB`), a unique name, an optional absolute directory and a description. Ctrl+S saves and selects. Use `e` to rename or clear a directory. Archiving hides the project and releases claims without deleting its tickets. There is no project restore UI yet.
 
+The New project form fills **Directory (optional)** with Pi's current working directory. Edit it or press `Ctrl+U` in that field to create a directory-free project. Editing a project keeps its saved directory, including a blank one.
+
 Enter selects a project for the current Pi session branch. `u` clears this override. Directory selection uses the closest matching parent of Pi's working directory; equal matches require manual selection. Directory comparisons respect segment boundaries and Windows casing. A directory-free project never captures other sessions.
 
 ## Example project file

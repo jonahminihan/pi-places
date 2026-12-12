@@ -58,11 +58,11 @@ function decode(field: Field, value: string) {
   return value;
 }
 
-export function projectForm(previous: Project | undefined, fields: Fields, save: (values: {
+export function projectForm(previous: Project | undefined, fields: Fields, cwd: string, save: (values: {
   key: string; name: string; directory: string; description: string; properties: Record<string, unknown>;
 }) => void) {
   const entries = Object.entries(fields);
-  const inputs: FormField[] = [['Name', previous?.name], ['Directory (optional)', previous?.directory ?? ''],
+  const inputs: FormField[] = [['Name', previous?.name], ['Directory (optional)', previous ? previous.directory ?? '' : cwd],
     ['Description', previous?.description, { multiline: true }]];
   if (!previous) inputs.unshift(['Key (e.g. PL)']);
   for (const [name, field] of entries) {
