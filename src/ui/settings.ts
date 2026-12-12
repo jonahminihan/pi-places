@@ -1,3 +1,4 @@
+import { definitionText, ruleEditor, type Inspect } from './rules.ts';
 import type { WorkflowConfig } from '../config.ts';
 import { notificationRule, parseRule, setTrust, trusted } from '../rules.ts';
 import type { Store } from '../database.ts';
@@ -9,10 +10,14 @@ export interface Row {
   text: string;
   open?: () => void;
   remove?: () => void;
+  edit?: () => void;
+  preview?: () => void;
+  toggle?: () => void;
+  newRule?: () => void;
   move?: (direction: number) => void;
 }
 export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
-  form: (dialog: Form) => void; confirm: (question: string, action: () => void) => void;
+  form: (dialog: Form) => void; inspect: Inspect; confirm: (question: string, action: () => void) => void;
   saved: (message: string, delta?: number) => void;
 }) {
   const { project, config: c } = edit;
@@ -70,10 +75,19 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
   }
   if (project) {
     const hooks = c.hooks ?? [];
+    const newRule = () => ui.form(ruleEditor(store, project.id, c, undefined, save, ui.inspect));
     for (const hook of hooks) {
+      const editor = () => ruleEditor(store, project.id, c, hook, save, ui.inspect);
+      const controls = {
+        edit: () => ui.form(editor()),
+        preview: () => editor().preview!([definitionText(hook)]),
+        remove: () => ui.confirm(`Remove ${hook.id ?? 'invalid rule'}?`, () => save({ ...c, hooks: hooks.filter(h => h !== hook) })),
+      };
+      const toggle = () => ui.confirm(`Turn ${hook.id} ${hook.enabled === true ? 'off' : 'on'}?`, () =>
+        save({ ...c, hooks: hooks.map(h => h === hook ? { ...h, enabled: h.enabled !== true } : h) }));
       const rule = parseRule({ ...hook, enabled: true }, store.home);
       if (!rule) {
-        rows.push({ text: `Invalid hook · ${hook.id ?? '(missing ID)'} · ignored` });
+        rows.push({ ...controls, text: `Invalid hook · ${hook.id ?? '(missing ID)'} · ignored`, open: controls.edit });
         continue;
       }
       if (rule.action.type !== 'notify') {
@@ -81,14 +95,14 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
         const warning = rule.action.type === 'agent' ? 'Background agent · spends tokens and may edit files' :
           rule.action.type === 'prompt' ? 'Review prompt · may spend tokens and run tools' :
           rule.action.type === 'webhook' ? 'Review webhook · sends full event data' : 'Review command · runs as you';
-        const preview = JSON.stringify(rule, null, 2).replace(/[^\x20-\x7e\n]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+        const preview = definitionText(rule);
         const change = () => {
           setTrust(store, project.id, rule, !approved);
           ui.saved(approved ? 'Trust revoked' : 'Definition approved');
         };
-        rows.push({ text: `${rule.action.type} · ${rule.id} · ${hook.enabled === true ? 'on' : 'off'} · ${approved ? 'trusted' : 'needs approval'}`,
+        rows.push({ ...controls, toggle, text: `${rule.action.type} · ${rule.id} · ${hook.enabled === true ? 'on' : 'off'} · ${approved ? 'trusted' : 'needs approval'}`,
           open: () => approved ? ui.confirm(`Revoke trust for ${rule.id}?`, change) : hook.enabled !== true ?
-            ui.saved('Enable the rule in project JSON before reviewing it') :
+            ui.saved('Press t to enable the rule before reviewing it') :
             ui.form(form(warning, [['Definition', preview, { multiline: true }], ['Type TRUST to approve']],
               ([definition, answer]) => {
                 if (definition !== preview || answer !== 'TRUST') throw new Error('Leave the definition unchanged and type TRUST');
@@ -97,12 +111,9 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
         });
         continue;
       }
-      rows.push({ text: `Notify · ${hook.id} · ${hook.enabled === true ? 'on' : 'off'}`,
-        open: () => ui.confirm(`Turn ${hook.id} ${hook.enabled === true ? 'off' : 'on'}?`, () =>
-          save({ ...c, hooks: hooks.map(h => h === hook ? { ...h, enabled: h.enabled !== true } : h) })),
-        remove: () => ui.confirm(`Remove ${hook.id}?`, () => save({ ...c, hooks: hooks.filter(h => h !== hook) })),
-      });
+      rows.push({ ...controls, toggle, text: `Notify · ${hook.id} · ${hook.enabled === true ? 'on' : 'off'}`, open: toggle });
     }
+    rows.push({ text: '+ Automation rule · JSON', open: newRule, newRule });
     const choices = c.statuses.map(s => s.id);
     rows.push({ text: '+ Notify on status change', open: () => ui.form(form('Notification · requires global automation',
       [['Rule ID'], ['Destination', c.workflow?.review || choices[0], { choices }]], ([id, to]) => {

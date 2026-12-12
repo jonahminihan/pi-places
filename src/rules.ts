@@ -5,7 +5,7 @@ import { validAgent, type AgentAction } from './agent.ts';
 import { resolvePrompt, type PromptAction } from './prompt.ts';
 import { destination } from './webhook.ts';
 import type { Store } from './database.ts';
-import { readEvents, type PlacesEvent } from './events.ts';
+import { recentTriggers, readEvents, type PlacesEvent } from './events.ts';
 
 const triggers = new Set(['places:task.created', 'places:task.status_changed', 'places:task.ready_changed',
   'places:task.blocked', 'places:task.unblocked', 'places:task.updated', 'places:task.reordered',
@@ -128,6 +128,23 @@ function recursive(store: Store, event: PlacesEvent, id: string) {
     .get(event.parentEventId, event.project.id, id);
 }
 
+function eligible(store: Store, rule: Rule, event: PlacesEvent) {
+  return matchesRule(rule, event) && !recursive(store, event, rule.id);
+}
+
+// Never enqueue, dispatch, resolve credentials, claim tickets or replay old effects.
+// Enablement and approval are shown separately so disabled drafts can be tested.
+export function dryRun(store: Store, projectId: number, rule: Rule) {
+  const events = recentTriggers(store, projectId, rule.event);
+  const hits = events.filter(event => eligible(store, rule, event)).map(event => ({
+    id: event.id, ticket: event.task!.key, source: event.source, status: event.changes.status,
+  }));
+  let globalEnabled = false;
+  try { globalEnabled = JSON.parse(readFileSync(join(store.home, 'config.json'), 'utf8'))?.automation?.enabled === true; }
+  catch { /* Same fail-closed behavior as rulesFor. */ }
+  return { examined: events.length, hits, globalEnabled, approved: trusted(store, projectId, rule) };
+}
+
 // Called exactly at event creation, inside the mutation transaction. Never
 // sweep historical events when a user enables a rule or a new session starts.
 export function enqueueMatches(store: Store, eventId: number, projectId: number, type: string) {
@@ -136,7 +153,7 @@ export function enqueueMatches(store: Store, eventId: number, projectId: number,
   if (!rules.length) return;
   const [event] = readEvents(store, eventId - 1, 1);
   for (const rule of rules) {
-    if (!matchesRule(rule, event) || recursive(store, event, rule.id)) continue;
+    if (!eligible(store, rule, event)) continue;
     store.db.prepare(`INSERT INTO hook_runs(event_id,hook_id,signature,action,created_at,updated_at)
       VALUES (?,?,?,?,?,?) ON CONFLICT(event_id,hook_id) DO NOTHING`)
       .run(event.id, rule.id, signature(rule), rule.action.type, event.timestamp, event.timestamp);

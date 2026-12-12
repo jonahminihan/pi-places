@@ -75,7 +75,7 @@ The first `/places` command initializes `~/.places` (or `PLACES_HOME`). Commands
 - Set `status` to move and `beforeId` to insert before a destination ticket (`null` appends). Omit `beforeId` for completed columns. Reordering within a column never emits a status-change event.
 - Set `blockedReason` to a nonempty reason to block, comment and release a claim atomically. Set it to `null` to unblock. `src/dependencies.ts` tracks same-project prerequisites independently: `dependencies(...).effectivelyBlocked` includes both sources. Only a completed status satisfies a prerequisite.
 - `src/claims.ts`: `claimNext` reserves one ready, eligible ticket in `workflow.available` order, then board order. It does not move it. Pass the returned token and same actor/session to `changeClaim` for heartbeat or release. Claims default to 15 minutes; renew before expiry. Expired claims stop counting immediately and their expiration events are recorded on the next claim attempt for the project. Claims coordinate workers, not access control over manual edits.
-- Schema 5 migrates on open. Mutations and matching jobs are recorded transactionally. In Activity press `j` to switch between event history and hook jobs.
+- Schema 5 migrates on open. Mutations and matching jobs are recorded transactionally. In Activity press `j` to switch between event history and hook jobs, then `p` for job details. In project Settings use `n`/`e` to create or edit a rule and `Ctrl+P` to [dry-run an unsaved draft](docs/automation.md#edit-and-test-a-rule-without-running-it).
 
 ## Develop
 

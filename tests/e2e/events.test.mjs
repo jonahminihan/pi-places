@@ -66,7 +66,7 @@ test('three real Pi sessions observe one move each, one runtime handles the dura
   }
 });
 
-test('webhook requires Settings approval before Pi can deliver to the loopback example', async t => {
+test('rule editor, dry runs, job details, approval gates and loopback delivery in Pi' , async t => {
   const received = [];
   const server = receiver(event => received.push(event));
   server.listen(0, '127.0.0.1');
@@ -92,7 +92,10 @@ test('webhook requires Settings approval before Pi can deliver to the loopback e
     await pi.waitFor('board', s => s.includes('Before approval'));
     pi.key('shift+tab');
     await pi.waitFor('project settings', s => s.includes('Project details'));
-    pi.key(...Array(edit.config.statuses.length + 6).fill('down'), 'enter');
+    pi.key(...Array(edit.config.statuses.length + 6).fill('down'), 'p');
+    await pi.waitFor('preview with approval missing', s => s.includes('1 match / 1 recent') && s.includes('Approval: required') && s.includes('WH-1'));
+    assert.equal(received.length, 0);
+    pi.key('escape', 'enter');
     await pi.waitFor('data warning', s => s.includes('Review webhook · sends full event data'));
     pi.key('tab');
     pi.send('TRUST');
@@ -103,6 +106,28 @@ test('webhook requires Settings approval before Pi can deliver to the loopback e
     assert.equal(received.length, 1);
     assert.equal(received[0].ticket, 'WH-2');
     assert.equal(received[0].key, `places:${received[0].id}:local-only`);
+
+    pi.key('e');
+    await pi.waitFor('rule editor', s => s.includes('Edit automation rule'));
+    pi.key('ctrl+p');
+    await pi.waitFor('draft preview', s => s.includes('2 matches / 2 recent') && s.includes('Approval: approved'));
+    pi.key('escape');
+    await pi.waitFor('return to draft', s => s.includes('Edit automation rule'));
+    pi.key('escape', 'shift+tab', 'j', 'p');
+    await pi.waitFor('job details', s => s.includes('Job #1 · completed') && s.includes('WH-2') && s.includes('hook.completed'));
+    assert.equal(received.length, 1);
+    pi.key('escape', 'tab', 'n');
+    await pi.waitFor('new rule', s => s.includes('New automation rule'));
+    pi.key('ctrl+p');
+    await pi.waitFor('disabled draft', s => s.includes('Dry run · new-rule') && s.includes('Rule: off'));
+    assert.equal(settings(store, projects(store)[0]).config.hooks.length, 1);
+    pi.key('escape', 'ctrl+s');
+    await pi.waitFor('saved disabled', s => s.includes('Notify · new-rule · off'));
+    pi.key('t', 'y');
+    await pi.waitFor('enabled', s => s.includes('Notify · new-rule · on'));
+    pi.key('d', 'y', 'up');
+    await pi.waitFor('removed', s => s.includes('› webhook · local-only') && !s.includes('Notify · new-rule'));
+    assert.equal(settings(store, projects(store)[0]).config.hooks.length, 1);
 
     // Exercise the cost warning and revocation, never submit a model turn.
     copyFileSync(resolve('examples/review-prompt.md'), join(pi.home, 'prompts', 'review.md'));

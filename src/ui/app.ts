@@ -5,7 +5,7 @@ import type { Store } from '../database.ts';
 import { type Project, projects, resolveProject, updateProject } from '../projects.ts';
 import { settings } from '../settings.ts';
 import { type Form, form, projectForm, controlValue, prepareForm } from './forms.ts';
-import { controlJob, jobHistory } from '../jobs.ts';
+import { controlJob, jobDetails, jobHistory } from '../jobs.ts';
 import { createBoard } from './board.ts';
 import { clean } from './cards.ts';
 import { type Row, settingsRows } from './settings.ts';
@@ -27,6 +27,24 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
     let error = '';
     let focused = false;
     let dialog: Form | undefined;
+    let viewer: { title: string; lines: string[]; offset: number } | undefined;
+    function inspect(title: string, lines: string[]) {
+      error = message = '';
+      viewer = { title, lines, offset: 0 };
+    }
+    function inspectJob(projectId: number, id: number) {
+      const { job, history } = jobDetails(store, projectId, id);
+      const date = (value: unknown) => new Date(Number(value)).toLocaleString();
+      inspect(`Job #${id} · ${job.state} · ${job.hook_id}`, [
+        `${job.action} · ${job.key}-${job.number} · attempts ${job.attempts}`,
+        `Trigger #${job.event_id} · ${job.type} · ${job.source}`,
+        `Created ${date(job.created_at)} · Updated ${date(job.updated_at)}`,
+        ...(job.available_at ? [`Retry eligible ${date(job.available_at)}`] : []),
+        `Outcome: ${job.outcome ?? '—'}`, '', 'History · newest first',
+        ...history.map(e => `${date(e.created_at)} · ${String(e.type).slice(7)}${e.attempt ? ` #${e.attempt}` : ''}` +
+          (e.turns != null ? ` · ${e.turns} turns · ${e.tools} tool calls` : e.outcome ? ` · ${e.outcome}` : '')),
+      ]);
+    }
     let confirmation: { question: string; action: () => void } | undefined;
     let help = false;
     const positions = new Map<string, number>();
@@ -88,7 +106,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         } else if (page === 'Settings') {
           const edit = settings(store, global ? undefined : active);
           if (edit.project) rows.push({ text: 'Project details & directory', open: () => editProject(edit.project) });
-          rows.push(...settingsRows(store, edit, origin, { form: open, confirm, saved }));
+          rows.push(...settingsRows(store, edit, origin, { form: open, inspect, confirm, saved }));
         } else if (!active) {
           rows.push({ text: 'Choose a project first', open: () => { page = 'Projects'; reload(); } });
         } else if (page === 'Activity' && jobs) {
@@ -99,10 +117,11 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
               ['pending','leased'].includes(state) || (state === 'running' && (j.action === 'command' || j.action === 'webhook' || j.action === 'agent')) ? 'cancel' : undefined;
             return {
               text: `#${j.id} ${state} · ${j.action} · ${j.hook_id} · ${project.key}-${j.number} · attempts ${j.attempts}${j.outcome ? ` · ${j.outcome}` : ''}`,
-              open: action && (() => confirm(action === 'retry' ? `Retry #${j.id}? This may duplicate a side effect.` : `Cancel job #${j.id}?`, () => {
+              preview: () => inspectJob(project.id, Number(j.id)),
+              open: action ? (() => confirm(action === 'retry' ? `Retry #${j.id}? This may duplicate a side effect.` : `Cancel job #${j.id}?`, () => {
                 controlJob(store, project.id, Number(j.id), action, origin);
                 saved(`Job #${j.id}: ${action} requested`);
-              })),
+              })) : () => inspectJob(project.id, Number(j.id)),
             };
           });
         } else if (page === 'Activity') {
@@ -124,7 +143,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
     reload();
     const timer = setInterval(() => {
       if (!store.db.isOpen) { clearInterval(timer); return; }
-      if ((page !== 'Board' && page !== 'Activity') || dialog || confirmation || board?.moving()) return;
+      if ((page !== 'Board' && page !== 'Activity') || viewer || dialog || confirmation || board?.moving()) return;
       try {
         const next = revision();
         if (next === seen) return;
@@ -149,6 +168,14 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         if (matchesKey(data, 'y')) action();
         return;
       }
+      if (viewer) {
+        if (cancel || accept) viewer = undefined;
+        else if (keys.matches(data, 'tui.select.up')) viewer.offset = Math.max(0, viewer.offset - 1);
+        else if (keys.matches(data, 'tui.select.down')) viewer.offset++;
+        else if (matchesKey(data, Key.pageDown)) viewer.offset += Math.max(1, tui.terminal.rows - 14);
+        else if (matchesKey(data, Key.pageUp)) viewer.offset = Math.max(0, viewer.offset - Math.max(1, tui.terminal.rows - 14));
+        return;
+      }
       if (help) { help = false; return; }
       if (dialog) {
         const current = dialog;
@@ -157,6 +184,8 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         if (cancel) {
           if (current.controls.some(c => controlValue(c) !== c.initial)) confirm('Discard changes?', () => { dialog = undefined; });
           else dialog = undefined;
+        } else if (current.preview && matchesKey(data, Key.ctrl('p'))) {
+          current.preview(current.controls.map(controlValue));
         } else if (control.editor && accept) {
           control.editor.insertTextAtCursor('\n');
         } else if (matchesKey(data, Key.ctrl('s')) || (accept && current.index === current.controls.length - 1)) {
@@ -186,6 +215,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
       else if (keys.matches(data, 'tui.select.down')) move(index() + 1);
       else if (accept) rows[index()]?.open?.();
       else if (matchesKey(data, 'r')) reload();
+      else if (matchesKey(data, 'p')) rows[index()]?.preview?.();
       else if (data === '?' || matchesKey(data, 'h')) help = true;
       else if (page === 'Activity' && matchesKey(data, 'j')) { jobs = !jobs; move(0); reload(); }
       else if (page === 'Projects') {
@@ -199,6 +229,12 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         }));
       } else if (page === 'Settings') {
         if (matchesKey(data, 'g')) { global = !global; reload(); }
+        if (matchesKey(data, 'n')) {
+          const add = rows.findIndex(row => row.newRule);
+          if (add >= 0) { move(add); rows[add].newRule!(); }
+        }
+        if (matchesKey(data, 'e')) rows[index()]?.edit?.();
+        if (matchesKey(data, 't')) rows[index()]?.toggle?.();
         if (matchesKey(data, 'd')) rows[index()]?.remove?.();
         if (matchesKey(data, 'k')) rows[index()]?.move?.(-1);
         if (matchesKey(data, 'j')) rows[index()]?.move?.(1);
@@ -221,16 +257,22 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         const lines = [accent('◆ PLACES') + '  /  ' + clean(scope), width < 42 ? accent(`[${page}]`) + dim('  Tab: next') : tabs,
           dim('─'.repeat(width))];
         const hint = page === 'Projects' ? 'n New · e Edit · a Archive · f Find · u Auto'
-          : page === 'Settings' ? 'g Scope · j/k Reorder · d Remove'
-          : page === 'Activity' ? (jobs ? 'Jobs · j Events · Enter Cancel/Retry' : 'Events · j Jobs') : '↑↓ Browse · r Refresh';
+          : page === 'Settings' ? (rows[index()]?.edit ? 'e Edit · p Dry run · t Toggle · d Remove' : 'g Scope · n Rule · j/k Reorder · d Remove')
+          : page === 'Activity' ? (jobs ? 'Jobs · j Events · p Details · Enter Cancel/Retry' : 'Events · j Jobs') : '↑↓ Browse · r Refresh';
         const height = Math.max(1, tui.terminal.rows - 14);
         let footer = `${hint} · Tab Page · h Help · Esc Close`;
-        if (help) {
+        if (viewer) {
+          const body = viewer.lines.flatMap(line => line ? wrapTextWithAnsi(clean(line), Math.max(1, width)) : ['']);
+          viewer.offset = Math.min(viewer.offset, Math.max(0, body.length - height));
+          lines.push(accent(clean(viewer.title)), ...body.slice(viewer.offset, viewer.offset + height));
+          footer = `↑↓ PgUp/PgDn · ${viewer.offset + 1}–${Math.min(body.length, viewer.offset + height)}/${body.length} · Esc Back`;
+        } else if (help) {
           lines.push('Tab / Shift+Tab   Switch pages', '↑ ↓   Navigate    Enter   Open or select', 'r   Reload data    Esc   Back or close',
             'Board: arrows / hjkl move · Space pick up/drop', 'n New · e Edit · t Ready · c Comment · f Filter',
             'a Archive/restore · x Archive list · v View all done',
             'Projects: n new, e edit, a archive, f search', 'u   Clear override and match directory',
-            'Settings: g global/project, j/k reorder, d remove', 'Forms: Tab next, Ctrl+S save, Esc cancel');
+            'Settings: g global/project, j/k reorder, d remove', 'Rules: n new, e edit, t toggle, p dry run',
+            'Activity: j jobs/events, p job details', 'Forms: Tab next, Ctrl+S save, Esc cancel');
           footer = 'Press any key to return';
         } else if (dialog) {
           lines.push(accent(clean(dialog.title)));
@@ -246,7 +288,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
             lines.push(chosen ? accent(prefix) + field.input.render(Math.max(1, width - visibleWidth(prefix)))[0]
               : dim(prefix) + clean(controlValue(field)));
           });
-          footer = (control.editor ? 'Enter Newline · ' : control.choices ? '←→ Choose · ' : '') + 'Tab Next · Ctrl+S Save · Esc Cancel';
+          footer = (dialog.preview ? 'Ctrl+P Dry run · ' : '') + (control.editor ? 'Enter Newline · ' : control.choices ? '←→ Choose · ' : '') + 'Tab Next · Ctrl+S Save · Esc Cancel';
         } else if (board) {
           const view = board.render(theme, width, Math.max(5, tui.terminal.rows - 10));
           lines.push(...view.lines);

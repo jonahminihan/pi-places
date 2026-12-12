@@ -23,7 +23,21 @@ const joined = `SELECT j.*, e.projectid, e.taskid FROM hook_runs j JOIN events e
 export function jobHistory(store: Store, projectId: number) {
   return store.db.prepare(`SELECT j.id,j.hook_id,j.action,j.state,j.attempts,j.outcome,j.updated_at,t.number
     FROM hook_runs j JOIN events e ON e.id=j.event_id LEFT JOIN tasks t ON t.id=e.taskid
-    WHERE e.projectid=? ORDER BY j.updated_at DESC,j.id DESC LIMIT 100`).all(projectId);
+    WHERE e.projectid=? ORDER BY (j.state IN ('pending','leased','running')) DESC,j.updated_at DESC,j.id DESC LIMIT 100`).all(projectId);
+}
+
+export function jobDetails(store: Store, projectId: number, id: number) {
+  const job = store.db.prepare(`SELECT j.id,j.hook_id,j.state,j.action,j.attempts,j.created_at,j.updated_at,j.available_at,
+    j.outcome,e.id AS event_id,e.source,e.type,p.key,t.number FROM hook_runs j JOIN events e ON e.id=j.event_id
+    JOIN projects p ON p.id=e.projectid JOIN tasks t ON t.id=e.taskid WHERE e.projectid=? AND j.id=?`).get(projectId, id);
+  if (!job) throw new Error('Unknown job');
+  // Only lifecycle metadata, never event snapshots, action definitions or leases.
+  const history = store.db.prepare(`SELECT type,created_at,json_extract(changes,'$.after.attempt') AS attempt,
+    json_extract(changes,'$.after.outcome') AS outcome, json_extract(changes,'$.after.turns') AS turns,
+    json_extract(changes,'$.after.tools') AS tools FROM events WHERE projectid=? AND parent_event_id=?
+    AND (type GLOB 'places:hook.*' OR type='places:agent.progress') AND json_extract(changes,'$.after.jobId')=?
+    ORDER BY id DESC LIMIT 100`).all(projectId, job.event_id, id);
+  return { job, history };
 }
 
 export function controlJob(store: Store, projectId: number, id: number, action: 'retry' | 'cancel', origin: Origin) {

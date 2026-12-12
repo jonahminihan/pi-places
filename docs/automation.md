@@ -24,6 +24,22 @@ Equivalent JSON inside `~/.places/projects/<numeric-id>/config.json` (merge the 
 
 In `~/.places/config.json` set `automation.enabled` to the boolean `true`. `PLACES_HOME` overrides this directory. Rules are read at mutation time, not replayed when a config changes. The manual board continues working with automation off.
 
+## Edit and test a rule without running it
+
+Open project Settings (`/places settings`; `g` switches scope). The global switch lives in Global defaults; rules belong to individual projects.
+
+| Key | Action |
+|---|---|
+| `n` | Create a disabled notification draft. Replace the JSON with any single rule from this guide. |
+| `e` | Edit the selected rule as JSON. Use the raw `template` filename, not the resolved preview text. |
+| `Ctrl+P` in editor | Validate and dry-run the unsaved draft. `Esc` returns to the same editor. |
+| `Ctrl+S` | Save after validation. A stale project config must be refreshed before retrying. |
+| `p` on a rule | Dry-run its saved definition. Use arrows or Page Up/Down to browse. |
+| `t` / `d` | Toggle or remove the rule after confirmation. |
+| `Enter` | Review or revoke approval, or toggle a notification. Enabling is separate from approval. |
+
+Dry runs inspect up to **100 recent events of the chosen type in this project**. They use the same filters and recursion checks as live matching, but ignore the switches and trust gates so you can test disabled drafts. The preview shows those gates separately, matching event IDs and ticket keys, and the resolved definition. No jobs are created, no credentials resolved, no ticket claims acquired and no actions dispatched. Previously queued work can still run independently. A match is not a guarantee of delivery: ticket readiness, session routing, workspace, provider and network availability are checked at execution time. If there are no example events yet, leave the rule disabled and make a representative change on a test ticket, then preview again.
+
 ## Matching
 
 Both switches must be explicitly true. Give rules unique IDs of 1–80 letters, digits, `_` or `-`. Use a single exact `places:task.*` event from the [catalog](events.md). To include creation, add a separate rule for `places:task.created`. All `when` criteria must match. Example:
@@ -180,5 +196,5 @@ A webhook sends the **full event** to one approved destination. This can include
 - A committed mutation and its matching jobs share a transaction. A unique event/rule pair prevents duplicate jobs. Jobs store a definition fingerprint, not executable arguments. A worker rechecks the global switch, project, rule and fingerprint immediately before delivery. Disabled, missing or changed definitions cancel old work.
 - Any active interactive Places runtime sharing this database may reserve a notification. No standalone worker runs. When Pi closes, pending work remains in SQLite. Notification completion means Pi accepted the notice, not that a person read it.
 - A reservation expires after 30 seconds. If a worker exits before starting, another can reclaim it. If delivery had begun, recovery marks it `ambiguous` instead of blindly repeating a possible side effect. The event ID and hook ID give a stable idempotency key `places:<eventId>:<hookId>`. This is not exactly-once external execution.
-- In Activity press `j` for the latest 100 jobs in the selected project. Enter on a queued/reserved job requests cancellation; Enter on a failed or ambiguous job offers a manual retry. Verify the effect before retrying. A failure never rolls back the original ticket move. Raw exception text is not saved as an outcome.
+- In Activity press `j` for up to 100 jobs in the selected project, with pending, leased and running work first, then newest updates. Press `p` for a snapshot of the trigger, timestamps, next retry time, outcome and up to 100 recent lifecycle records including agent progress. Close with `Esc` and reopen to update. The details exclude raw payloads, credentials, lease tokens and action definitions. Enter on a queued/reserved job requests cancellation; Enter on a failed or ambiguous job offers a manual retry. Verify the effect before retrying. A failure never rolls back the original ticket move. Raw exception text is not saved as an outcome.
 - Scheduled hook chains stop at eight ancestors or a repeated rule ID in the same project. This does not sandbox third-party listeners. If a rule doesn't fire, check both enablement flags, exact status IDs, source, event type, duplicate IDs and the jobs view.

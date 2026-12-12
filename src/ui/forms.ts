@@ -13,6 +13,7 @@ export type Form = {
   controls: (Options & { label: string; input: Input; initial: string; editor?: Editor })[];
   index: number;
   save: (values: string[]) => void;
+  preview?: (values: string[]) => void;
 };
 export function form(title: string, fields: FormField[], save: Form['save']): Form {
   return { title, index: 0, save, controls: fields.map(([label, initial = '', options]) => {

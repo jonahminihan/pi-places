@@ -8,9 +8,9 @@ import test, { type TestContext } from 'node:test';
 import { createProject, createTask } from '../src/core.ts';
 import { openStore, transaction } from '../src/database.ts';
 import { type DeliveredEvent, eventCursor, latestEvent, readEvents } from '../src/events.ts';
-import { controlJob, deliverAction, deliverNext, deliverPrompt, finishNotification, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
+import { controlJob, deliverAction, deliverNext, deliverPrompt, finishNotification, jobDetails, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
 import { projects } from '../src/projects.ts';
-import { enqueueMatches, notificationRule, parseRule, setTrust } from '../src/rules.ts';
+import { dryRun, enqueueMatches, notificationRule, parseRule, setTrust } from '../src/rules.ts';
 import { saveSettings, settings } from '../src/settings.ts';
 import { updateTask } from '../src/tickets.ts';
 
@@ -93,6 +93,28 @@ test('opt-in, filters, no-op and creation semantics, unique enqueue and recursiv
   assert.equal(notificationRule({ ...rule, enabled: 'true' }), undefined);
 });
 
+test('dry run uses committed project events and matching filters without saving, approving or replaying jobs', async t => {
+  const { a, enable, create, move, jobs } = await setup(t);
+  move(create()); move(create(3));
+  createProject(a, { name: 'Other', key: 'OT' }, actor);
+  const other = createTask(a, 'OT', { name: 'Elsewhere', ready: true, properties: { level: 1 } }, actor);
+  updateTask(a, other.id, 1, { status: 'todo' }, actor);
+  const draft = parseRule({ ...rule, action: { type: 'webhook', url: 'https://example.invalid/events' } })!;
+  const before = latestEvent(a);
+  const changes = () => a.db.prepare('SELECT total_changes() AS n').get()?.n;
+  const count = changes();
+  const preview = dryRun(a, 1, draft);
+  assert.equal(preview.examined, 2);
+  assert.deepEqual(preview.hits.map(hit => hit.ticket), ['PL-1']);
+  assert.equal(preview.approved, false);
+  assert.equal(preview.globalEnabled, false);
+  assert.equal(changes(), count);
+  assert.equal(latestEvent(a), before);
+  enable();
+  assert.equal(dryRun(a, 1, draft).globalEnabled, true);
+  assert.equal(jobs().length, 0);
+});
+
 test('new worker drains durable work after restart; notifier failure is redacted and never rolls back a move', async t => {
   const { a, b, enable, move, create, jobs } = await setup(t);
   enable();
@@ -116,6 +138,12 @@ test('new worker drains durable work after restart; notifier failure is redacted
     deliverNext(b, () => repeats++);
     assert.equal(repeats, 1);
     assert.equal(jobHistory(b, 1)[0].state, 'completed');
+    const details = jobDetails(b, 1, 1);
+    assert.deepEqual(details.history.map(e => e.type), ['places:hook.completed','places:hook.started',
+      'places:hook.retry_requested','places:hook.failed','places:hook.started']);
+    assert.equal(details.job.attempts, 2);
+    assert.doesNotMatch(JSON.stringify(details), /sensitive output|lease_token|signature|session_id/);
+    assert.throws(() => jobDetails(b, 2, 1), /Unknown job/);
     assert.throws(() => controlJob(b, 1, 1, 'retry', actor), /state changed/);
   } finally { worker.db.close(); }
 });

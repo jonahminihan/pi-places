@@ -26,11 +26,19 @@ function snapshot(value: Snapshot | null) {
   return value;
 }
 
+const eventQuery = `SELECT e.*, p.key AS project_key, t.number AS task_number
+    FROM events e JOIN projects p ON p.id=e.projectid LEFT JOIN tasks t ON t.id=e.taskid`;
+
 export function readEvents(store: Store, after: number, limit = 100): PlacesEvent[] {
-  const rows = store.db.prepare(`SELECT e.*, p.key AS project_key, t.number AS task_number
-    FROM events e JOIN projects p ON p.id=e.projectid LEFT JOIN tasks t ON t.id=e.taskid
-    WHERE e.id>? ORDER BY e.id LIMIT ?`).all(after, limit);
-  return rows.map(row => {
+  return store.db.prepare(`${eventQuery} WHERE e.id>? ORDER BY e.id LIMIT ?`).all(after, limit).map(decodeEvent);
+}
+
+export function recentTriggers(store: Store, projectId: number, type: string) {
+  return store.db.prepare(`${eventQuery} WHERE e.projectid=? AND e.type=? ORDER BY e.id DESC LIMIT 100`)
+    .all(projectId, type).map(decodeEvent);
+}
+
+function decodeEvent(row: Record<string, unknown>): PlacesEvent {
     const raw = JSON.parse(String(row.changes));
     const before = snapshot(raw.before), after = snapshot(raw.after);
     const changes: PlacesEvent['changes'] = { before, after };
@@ -43,7 +51,6 @@ export function readEvents(store: Store, after: number, limit = 100): PlacesEven
       project: { id: Number(row.projectid), key: String(row.project_key) },
       task: row.taskid === null ? null : { id: Number(row.taskid), key: `${row.project_key}-${row.task_number}` }, changes,
     };
-  });
 }
 
 export function latestEvent(store: Store) {
