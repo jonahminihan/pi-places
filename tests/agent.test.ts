@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { createAssistantMessageEventStream, fauxAssistantMessage, fauxToolCall } from '@earendil-works/pi-ai';
+import { pipeline } from '../examples/pipeline.ts';
 import { agentSession, runSession } from '../src/agent-sdk.ts';
 import { agentFiles, type AgentAction, type AgentRunner } from '../src/agent.ts';
 import { claimNext, currentClaim } from '../src/claims.ts';
@@ -41,6 +42,12 @@ async function setup(t: TestContext) {
   const run = (runner: AgentRunner) => deliverAgent(a, shutdown.signal, runner);
   return { a, b, action, hook, rule, create, file, jobs, shutdown, run };
 }
+
+test('offline pipeline gates dependencies, recovers from failure and waits for human sign-off', async () => {
+  const steps = await pipeline();
+  assert.equal(steps.length, 4);
+  assert.match(steps.at(-1)!, /Human decision/);
+});
 
 test('real SDK creates isolated, in-memory sessions with exact tool policy without a model request', async t => {
   const { a, action, create, shutdown } = await setup(t);

@@ -1,0 +1,28 @@
+[
+  {
+    "id": "implement-note",
+    "enabled": false,
+    "event": "places:task.status_changed",
+    "when": { "to": "inprogress", "ready": true, "source": "ui", "properties": { "recipe": "note" } },
+    "action": {
+      "type": "agent", "role": "working",
+      "provider": "anthropic", "model": "claude-sonnet-4-6",
+      "instruction": "Read note.md and stage a concise release note for the ticket. Report the change and anything that still needs verification. Do not invent test results.",
+      "workspace": "REPLACE_WITH_ABSOLUTE_DEMO_DIRECTORY", "files": ["note.md"], "tools": ["read", "edit"],
+      "maxTurns": 4, "timeoutMs": 180000
+    }
+  },
+  {
+    "id": "review-note",
+    "enabled": false,
+    "event": "places:task.status_changed",
+    "when": { "to": "review", "ready": true, "source": "ui", "properties": { "recipe": "note" } },
+    "action": {
+      "type": "agent", "role": "review",
+      "provider": "anthropic", "model": "claude-sonnet-4-6",
+      "instruction": "Independently read note.md. Compare it with the ticket requirements and report missing or unsupported claims. Do not approve or move the ticket.",
+      "workspace": "REPLACE_WITH_ABSOLUTE_DEMO_DIRECTORY", "files": ["note.md"], "tools": ["read"],
+      "maxTurns": 3, "timeoutMs": 120000
+    }
+  }
+]
