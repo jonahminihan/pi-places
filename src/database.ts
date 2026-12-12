@@ -34,6 +34,24 @@ const migrations = [`
     actor TEXT NOT NULL, source TEXT NOT NULL, session_id TEXT, parent_event_id INTEGER REFERENCES events(id),
     changes TEXT NOT NULL CHECK(json_valid(changes)), created_at INTEGER NOT NULL
   ) STRICT;
+`, `
+  CREATE TABLE comments (
+    id INTEGER PRIMARY KEY, taskid INTEGER NOT NULL REFERENCES tasks(id),
+    author TEXT NOT NULL, body TEXT NOT NULL CHECK(length(trim(body)) > 0), created_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX comment_thread ON comments(taskid, id);
+  CREATE TABLE dependencies (
+    taskid INTEGER NOT NULL REFERENCES tasks(id), requires_id INTEGER NOT NULL REFERENCES tasks(id),
+    PRIMARY KEY(taskid, requires_id), CHECK(taskid <> requires_id)
+  ) STRICT;
+  CREATE INDEX dependents ON dependencies(requires_id, taskid);
+  CREATE TABLE claims (
+    taskid INTEGER PRIMARY KEY REFERENCES tasks(id), token TEXT NOT NULL UNIQUE,
+    owner TEXT NOT NULL, session_id TEXT, claimed_at INTEGER NOT NULL,
+    heartbeat_at INTEGER NOT NULL, expires_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX claim_expiry ON claims(expires_at);
+  CREATE INDEX task_history ON events(taskid, id);
 `];
 
 export type Store = { db: DatabaseSync; home: string };

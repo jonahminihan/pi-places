@@ -8,12 +8,13 @@ export interface Origin {
   parentEventId?: number;
 }
 
-function recordCreation(store: Store, origin: Origin, projectId: number, taskId: number | null, after: object) {
-  const type = taskId === null ? 'places:project.created' : 'places:task.created';
+export function recordEvent(store: Store, origin: Origin, projectId: number, taskId: number | null,
+  type: `places:${string}`, before: object | null, after: object | null) {
+  if (!store.db.isTransaction) throw new Error('Events require a transaction');
   store.db.prepare(`INSERT INTO events
     (type, projectid, taskid, actor, source, session_id, parent_event_id, changes, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(type, projectId, taskId, origin.actor, origin.source,
-      origin.sessionId ?? null, origin.parentEventId ?? null, JSON.stringify({ before: null, after }), Date.now());
+      origin.sessionId ?? null, origin.parentEventId ?? null, JSON.stringify({ before, after }), Date.now());
 }
 
 interface Details {
@@ -36,7 +37,7 @@ export function createProject(store: Store, input: Details & { key: string; dire
       VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, key, name, description, directory, properties`)
       .get(key, input.name.trim(), input.description ?? '', input.directory?.trim() || null,
         JSON.stringify(input.properties ?? {}), initial, now, now)!;
-    recordCreation(store, origin, Number(row.id), null, row);
+    recordEvent(store, origin, Number(row.id), null, 'places:project.created', null, row);
     return { id: Number(row.id), key, name: String(row.name) };
   });
   try {
@@ -47,7 +48,7 @@ export function createProject(store: Store, input: Details & { key: string; dire
   return project;
 }
 
-function findProject(store: Store, key: string) {
+export function findProject(store: Store, key: string) {
   const row = store.db.prepare('SELECT id, key, initial_config FROM projects WHERE key=? AND archived_at IS NULL').get(key);
   if (!row) throw new Error(`No active project with key ${key}`);
   return { id: Number(row.id), key: String(row.key), initial: String(row.initial_config) };
@@ -71,7 +72,7 @@ export function createTask(store: Store, key: string, input: Details & { ready?:
         WHERE projectid=? AND status=? AND archived_at IS NULL)) RETURNING *`)
       .get(project.id, counter.number, input.name.trim(), input.description ?? '', JSON.stringify(input.properties ?? {}),
         input.ready ? 1 : 0, status, now, now, now, project.id, status)!;
-    recordCreation(store, origin, project.id, Number(task.id), task);
+    recordEvent(store, origin, project.id, Number(task.id), 'places:task.created', null, task);
     return { id: Number(task.id), key: `${project.key}-${task.number}`, name: String(task.name), status };
   });
 }

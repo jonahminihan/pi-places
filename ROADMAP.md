@@ -18,16 +18,17 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] Use WAL, `busy_timeout=5000`, `synchronous=NORMAL`, `foreign_keys=ON`, prepared statements and short transactions. Serialize migrations, handle busy errors and close resources on reload/shutdown. Document local filesystem and durability requirements.
 - [x] Projects: internal ID, unique name, unique stable key, description, optional directory, JSON properties, timestamps and archive state. Allocate per-project ticket numbers atomically; display `PL-42` while retaining global internal IDs. Never reuse numbers.
 - [x] Tasks: ID, `projectid`, project-local number, name, Markdown description, `ready` (false by default), status ID, position, JSON object `properties`, version, timestamps and archive state. Track when a ticket entered its status separately from general edits. Index board and completion queries.
-- [ ] Add `blocked` (false by default) and `blocked_reason` for explicit human or agent blocks, independent of readiness and status. Allow blocking/unblocking in the editor and tools. Have `places-work` record a reason and progress comment when blocked. Emit block/unblock events and retain the reason in history.
-- [ ] Highlight blocked cards with a text badge and color, show reasons and unresolved dependencies in details, and support filtering. Skip tasks with either an explicit block or unresolved dependencies during automatic claims. Test that clearing one source never clears the other.
-- [ ] Add persistent, attributed, timestamped Markdown comments for people and agents. Support listing and posting without replacing the ticket description.
-- [ ] Add directed dependencies and reverse “blocks” links. Reject self-links, duplicates and cycles. Show unresolved blockers separately from readiness. Start with same-project links; do not silently resolve a dependency by archiving it.
-- [ ] Implement project, ticket, comment and dependency services. Use optimistic versions for edits, gapped positions and transactional column rebalancing for moves. Provide explicit conflict recovery rather than silent overwrites.
+- [x] Add explicit blocks independent of readiness and status, recording reasons, progress comments and durable block/unblock events. Skip explicitly or dependency-blocked tickets during claims. Verify the sources clear independently.
+- [ ] Wire blocking/unblocking into the editor, tools and `places-work` skill. Highlight blocked cards with a text badge and color, show reasons and unresolved dependencies in details, and support filtering (phases 3–4).
+- [x] Add persistent, attributed, timestamped Markdown comments for people and agents. Support listing and posting without replacing the ticket description.
+- [x] Add directed dependencies and reverse “blocks” links. Reject self-links, duplicates and cycles. Show unresolved blockers separately from readiness. Start with same-project links; do not silently resolve a dependency by archiving it.
+- [x] Implement ticket, comment and dependency services. Use optimistic versions for edits, gapped positions and transactional column rebalancing for moves. Return the current ticket on a version conflict.
+- [ ] Extend project services with editing/archive and wire conflict recovery into the UI (phases 2–3).
 - [x] Persist project and ticket creation events atomically with their records; expose creation and listing through `/places` commands (see [README](README.md)).
-- [ ] Extend durable events to each remaining mutation. Record event ID, schema version, time, project/ticket IDs, actor, source, session, before/after changes and automation ancestry. Dispatch only after commit.
-- [ ] Add atomic claims with ownership, heartbeat, expiration and release. A ticket is ready when sufficiently specified for work; status, blockers and existing claims are separate eligibility checks. Claiming the next eligible ticket must be safe across processes.
+- [x] Persist ticket, comment, dependency and claim mutations with event ID, schema version, time, project/ticket IDs, actor, source, session, before/after changes and parent event. Live post-commit dispatch belongs to phase 5.
+- [x] Add atomic claims with ownership, heartbeat, expiration and release. A ticket is ready when sufficiently specified for work; status, blockers and existing claims are separate eligibility checks. Claiming the next eligible ticket must be safe across processes.
 - [x] Test simultaneous initialization, writes and numbering across processes, transaction rollback and migration recovery in temporary data directories.
-- [ ] Test concurrent claims, dependency cycles and stale edits.
+- [x] Test concurrent claims, dependency cycles and stale edits.
 
 ## 2. One Places UI, including configuration
 

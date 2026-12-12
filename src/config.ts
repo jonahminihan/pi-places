@@ -62,6 +62,21 @@ function validate(config: typeof defaults, file: string) {
       !config.statuses.some(s => s.id === config.initialStatus)) {
     throw new Error(`${file}: expected unique status IDs including initialStatus`);
   }
+  // Both the dependency view and the SQLite eligibility query rely on these arrays.
+  // In particular a null entry in SQL NOT IN would hide unresolved blockers.
+  const roles = config.workflow;
+  if (roles !== undefined) {
+    const ids = new Set(config.statuses.map(s => s.id));
+    for (const role of ['available', 'completed'] as const) {
+      const values = roles?.[role];
+      if (!Array.isArray(values) || values.some(id => !ids.has(id)) || new Set(values).size !== values.length) {
+        throw new Error(`${file}: workflow.${role} must list unique configured status IDs`);
+      }
+    }
+    if (roles.available.some(id => roles.completed.includes(id))) {
+      throw new Error(`${file}: completed statuses cannot also be available for claims`);
+    }
+  }
   return config;
 }
 

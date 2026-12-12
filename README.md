@@ -31,6 +31,14 @@ The first `/places` command initializes `~/.places` (or `PLACES_HOME`). The exte
 
 `config.json` holds defaults. New projects snapshot those defaults in `projects/<id>/config.json`; changing global defaults does not rewrite existing projects. A project file's `initialStatus` must match one of its unique `statuses[].id` values. The original snapshot in SQLite allows a missing project file to be recreated on ticket creation. Back up edited configs too.
 
+## Ticket services (TypeScript, not yet exposed as commands)
+
+- `src/tickets.ts`: `getTask`, `updateTask`, `addComment`, `listComments` and `taskHistory` take internal ticket IDs. Pass the version you read to `updateTask`; on `VersionConflict`, inspect `error.current` and reconcile rather than blindly retrying. Comments do not invalidate open editors. `properties` replaces the whole object.
+- Set `status` to move and `beforeId` to insert before a destination ticket (`null` appends). Omit `beforeId` for completed columns. Reordering within a column never emits a status-change event.
+- Set `blockedReason` to a nonempty reason to block, comment and release a claim atomically. Set it to `null` to unblock. `src/dependencies.ts` tracks same-project prerequisites independently: `dependencies(...).effectivelyBlocked` includes both sources. Only a completed status satisfies a prerequisite.
+- `src/claims.ts`: `claimNext` reserves one ready, eligible ticket in `workflow.available` order, then board order. It does not move it. Pass the returned token and same actor/session to `changeClaim` for heartbeat or release. Claims default to 15 minutes; renew before expiry. Expired claims stop counting immediately and their expiration events are recorded on the next claim attempt for the project. Claims coordinate workers, not access control over manual edits.
+- Schema 2 migrates on open. History is stored in the same transaction as each change; live hook delivery is not implemented yet.
+
 ## Develop
 
 - `npm ci` installs development dependencies.
