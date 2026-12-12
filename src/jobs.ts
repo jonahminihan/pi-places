@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { recordEvent, type Origin } from './core.ts';
 import { transaction, type Store } from './database.ts';
 import { readEvents } from './events.ts';
+import { postWebhook } from './webhook.ts';
 import { runCommand } from './command.ts';
 import { rulesFor, signature } from './rules.ts';
 
@@ -29,8 +30,8 @@ export function controlJob(store: Store, projectId: number, id: number, action: 
       transition(store, job, 'pending', 'Manual retry requested', Date.now(), origin);
     } else if (action === 'cancel' && ['pending','leased'].includes(job.state)) {
       transition(store, job, 'canceled', 'Canceled by user', Date.now(), origin);
-    } else if (action === 'cancel' && job.state === 'running' && job.action === 'command') {
-      store.db.prepare("UPDATE hook_runs SET cancel_requested=1,outcome='Stopping command' WHERE id=?").run(id);
+    } else if (action === 'cancel' && job.state === 'running' && ['command','webhook'].includes(job.action)) {
+      store.db.prepare("UPDATE hook_runs SET cancel_requested=1,outcome='Stopping delivery' WHERE id=?").run(id);
     } else throw new Error('Job state changed; refresh before retrying');
   });
 }
@@ -56,7 +57,7 @@ function recover(store: Store, now: number) {
 
 export function reserveNotification(store: Store) { return reserve(store, 'notify'); }
 
-function reserve(store: Store, action: 'notify' | 'command'): Lease | undefined {
+function reserve(store: Store, action: 'notify' | 'command' | 'webhook'): Lease | undefined {
   if (!store.runtimeId) throw new Error('A worker runtime ID is required');
   const { db } = store;
   // Avoid taking a writer lock on every idle poll in every Pi process.
@@ -65,7 +66,7 @@ function reserve(store: Store, action: 'notify' | 'command'): Lease | undefined 
   return transaction(db, () => {
     const now = Date.now();
     recover(store, now);
-    if (action === 'command' && db.prepare(`SELECT 1 FROM hook_runs WHERE action='command' AND state IN ('leased','running')`).get()) return;
+    if (action !== 'notify' && db.prepare(`SELECT 1 FROM hook_runs WHERE action=? AND state IN ('leased','running')`).get(action)) return;
     const token = randomUUID();
     const row = db.prepare(`UPDATE hook_runs SET owner=?, lease_token=?, state='leased', lease_until=?, updated_at=?, attempts=attempts+1
       WHERE id=(SELECT id FROM hook_runs WHERE action=? AND state='pending' AND available_at<=? ORDER BY id LIMIT 1) RETURNING id`)
@@ -125,12 +126,12 @@ export function deliverNext(store: Store, notify: (message: string) => void) {
   finishNotification(store, lease, true);
 }
 
-export async function deliverCommand(store: Store, shutdown: AbortSignal) {
+export async function deliverAction(store: Store, kind: 'command' | 'webhook', shutdown: AbortSignal) {
   if (shutdown.aborted) return;
-  const lease = reserve(store, 'command');
+  const lease = reserve(store, kind);
   if (!lease) return;
-  const delivery = start(store, lease, 'command');
-  if (!delivery || delivery.rule.action.type !== 'command') return;
+  const delivery = start(store, lease, kind);
+  if (!delivery || delivery.rule.action.type !== kind) return;
   const { event, idempotencyKey } = delivery;
   const action = delivery.rule.action;
   const stop = new AbortController();
@@ -140,9 +141,12 @@ export async function deliverCommand(store: Store, shutdown: AbortSignal) {
       if (job.cancel_requested || !rulesFor(store, job.projectid).some(r => signature(r) === job.signature)) stop.abort();
     } catch { stop.abort(); }
   }, 200);
-  let result;
+  const signal = AbortSignal.any([shutdown, stop.signal]);
+  let result: string, retryable = true;
   try {
-    result = await runCommand(store.home, action, event, idempotencyKey, AbortSignal.any([shutdown, stop.signal]));
+    if (action.type === 'webhook') {
+      ({ outcome: result, retryable } = await postWebhook(action, event, idempotencyKey, signal));
+    } else result = await runCommand(store.home, action, event, idempotencyKey, signal);
   } finally { clearInterval(watch); }
   transaction(store.db, () => {
     const now = Date.now();
@@ -151,7 +155,7 @@ export async function deliverCommand(store: Store, shutdown: AbortSignal) {
     else if (result === 'canceled' || job.cancel_requested) transition(store, job, 'canceled', 'Stopped; check for partial effects', now);
     else {
       transition(store, job, 'failed', result, now);
-      if (job.attempts <= (action.retries ?? 0)) {
+      if (retryable && job.attempts <= (action.retries ?? 0)) {
         const due = now + 1000 * 2 ** (job.attempts - 1);
         transition(store, { ...job, state: 'failed' }, 'pending', `Retry scheduled: ${result}`, now);
         store.db.prepare('UPDATE hook_runs SET available_at=? WHERE id=?').run(due, job.id);

@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type RequestListener } from 'node:http';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createProject, createTask } from '../src/core.ts';
 import { openStore, transaction } from '../src/database.ts';
 import { type DeliveredEvent, eventCursor, latestEvent, readEvents } from '../src/events.ts';
-import { controlJob, deliverCommand, deliverNext, finishNotification, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
+import { controlJob, deliverAction, deliverNext, finishNotification, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
 import { projects } from '../src/projects.ts';
 import { enqueueMatches, notificationRule, parseRule, setTrust } from '../src/rules.ts';
 import { saveSettings, settings } from '../src/settings.ts';
@@ -159,6 +161,8 @@ test('expired reservations can be reclaimed but interrupted delivery is ambiguou
   assert.equal(jobs()[0].state, 'canceled');
 });
 
+const deliverCommand = (store: Awaited<ReturnType<typeof openStore>>, signal: AbortSignal) => deliverAction(store, 'command', signal);
+
 async function commands(t: TestContext) {
   const env = await setup(t);
   const { a, project } = env;
@@ -218,4 +222,103 @@ test('command timeouts, bounded retry, concurrency and cross-session cancellatio
   await running;
   assert.equal(jobs()[1].state, 'canceled');
   assert.equal(jobs()[2].state, 'pending');
+});
+
+async function webhooks(t: TestContext, handler: RequestListener) {
+  const env = await setup(t);
+  const { a, b, project } = env;
+  env.enable();
+  const server = createServer(handler);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== 'string');
+  const url = `http://127.0.0.1:${addr.port}/events`;
+  const configure = (extra = {}) => {
+    const hook = { ...rule, action: { type: 'webhook', url, retries: 1, ...extra } };
+    const edit = settings(a, project);
+    saveSettings(a, edit, { ...edit.config, hooks: [hook] });
+    const parsed = parseRule(hook);
+    assert.ok(parsed);
+    return parsed;
+  };
+  const send = () => deliverAction(b, 'webhook', new AbortController().signal);
+  return { ...env, server, url, configure, send };
+}
+
+test('webhook validators reject unsafe URLs, inline credentials and unbounded retries without making requests', () => {
+  const valid = { type: 'webhook', url: 'https://example.invalid/events' };
+  assert.ok(parseRule({ ...rule, action: valid }));
+  for (const url of ['http://example.invalid', 'https://user:pass@example.invalid', 'file:///tmp/demo',
+    'https://example.invalid/?key=secret', 'https://example.invalid/#test', 'http://127.1', 'http://localhost']) {
+    assert.equal(parseRule({ ...rule, action: { ...valid, url } }), undefined);
+  }
+  for (const extra of [{ bearerEnv: 'PATH' }, { token: 'secret' }, { retries: 4 }, { timeoutMs: 0 }]) {
+    assert.equal(parseRule({ ...rule, action: { ...valid, ...extra } }), undefined);
+  }
+});
+
+test('trusted webhook posts JSON, retries with stable identity and never logs bearer or response data', async t => {
+  const received: unknown[] = [];
+  const { a, configure, send, create, move, jobs } = await webhooks(t, async (req, res) => {
+    let body = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) body += chunk;
+    received.push([req.method, req.url, req.headers.authorization, req.headers['idempotency-key'], JSON.parse(body)]);
+    res.writeHead(received.length === 1 ? 503 : 204).end('private response');
+  });
+  const bearerEnv = `PLACES_WEBHOOK_TEST_${process.pid}`;
+  const hook = configure({ bearerEnv });
+  move(create());
+  assert.equal(jobs().length, 0);
+  setTrust(a, 1, hook, true);
+  move(create());
+  await send();
+  assert.equal(jobs()[0].state, 'failed');
+  assert.equal(received.length, 0);
+  process.env[bearerEnv] = 'private-token';
+  t.after(() => { delete process.env[bearerEnv]; });
+  move(create());
+  const eventId = Number(jobs()[1].event_id);
+  await send();
+  assert.equal(jobs()[1].state, 'pending');
+  a.db.exec('UPDATE hook_runs SET available_at=0');
+  await send();
+  assert.equal(jobs()[1].state, 'completed');
+  const expected = ['POST','/events','Bearer private-token',`places:${eventId}:ready`,readEvents(a, eventId - 1, 1)[0]];
+  assert.deepEqual(received, [expected, expected]);
+  assert.doesNotMatch(JSON.stringify([jobs(), readEvents(a, 0)]), /private-token|private response/);
+});
+
+test('changed destinations fail closed; redirects are not followed, requests time out and can be canceled', async t => {
+  const paths: string[] = [];
+  const { a, configure, send, create, move, jobs, server, url } = await webhooks(t, (req, res) => {
+    paths.push(req.url!);
+    req.resume();
+    if (paths.length === 1) res.writeHead(307, { location: '/forbidden' }).end();
+  });
+  setTrust(a, 1, configure(), true);
+  move(create());
+  configure({ url: url + '/other' });
+  await send();
+  assert.equal(jobs()[0].state, 'canceled');
+  assert.equal(paths.length, 0);
+  configure();
+  move(create());
+  await send();
+  assert.equal(jobs()[1].state, 'failed');
+  assert.deepEqual(paths, ['/events']);
+  setTrust(a, 1, configure({ timeoutMs: 200, retries: 0 }), true);
+  move(create());
+  await send();
+  assert.equal(jobs()[2].outcome, 'Webhook timed out');
+  setTrust(a, 1, configure(), true);
+  move(create());
+  const request = once(server, 'request');
+  const running = send();
+  await request;
+  controlJob(a, 1, 4, 'cancel', actor);
+  await running;
+  assert.equal(jobs()[3].state, 'canceled');
 });

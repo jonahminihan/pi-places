@@ -7,6 +7,8 @@ import { createProject, createTask } from '../../src/core.ts';
 import { openStore } from '../../src/database.ts';
 import { projects } from '../../src/projects.ts';
 import { saveSettings, settings } from '../../src/settings.ts';
+import { once } from 'node:events';
+import { receiver } from '../../examples/webhook-receiver.mjs';
 import { startPi } from './rex.mjs';
 
 test('three real Pi sessions observe one move each, one runtime handles the durable notification', async t => {
@@ -62,4 +64,44 @@ test('three real Pi sessions observe one move each, one runtime handles the dura
     store.db.close();
     t.after(() => rmSync(sharedHome, { recursive: true, force: true, maxRetries: 8 }));
   }
+});
+
+test('webhook requires Settings approval before Pi can deliver to the loopback example', async t => {
+  const received = [];
+  const server = receiver(event => received.push(event));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const pi = startPi(t, { extension: resolve('.') });
+  const store = await openStore(pi.home);
+  const actor = { actor: 'seed', source: 'test' };
+  try {
+    createProject(store, { key: 'WH', name: 'Webhook demo' }, actor);
+    const edit = settings(store, projects(store)[0]);
+    saveSettings(store, edit, { ...edit.config, hooks: [{ id: 'local-only', enabled: true, event: 'places:task.created',
+      action: { type: 'webhook', url: `http://127.0.0.1:${server.address().port}/events` } }] });
+    const global = settings(store);
+    saveSettings(store, global, global.config, true);
+    createTask(store, 'WH', { name: 'Before approval' }, actor);
+    assert.equal(store.db.prepare('SELECT count(*) AS n FROM hook_runs').get().n, 0);
+    await pi.waitFor('ready', s => s.includes('◆ No project'));
+    pi.send('/places');
+    pi.key('enter');
+    await pi.waitFor('project', s => s.includes('WH · Webhook demo'));
+    pi.key('enter');
+    await pi.waitFor('board', s => s.includes('Before approval'));
+    pi.key('shift+tab');
+    await pi.waitFor('project settings', s => s.includes('Project details'));
+    pi.key(...Array(edit.config.statuses.length + 6).fill('down'), 'enter');
+    await pi.waitFor('data warning', s => s.includes('Review webhook · sends full event data'));
+    pi.key('tab');
+    pi.send('TRUST');
+    pi.key('ctrl+s');
+    await pi.waitFor('approved', s => s.includes('Definition approved'));
+    createTask(store, 'WH', { name: 'After approval' }, actor);
+    await pi.waitFor('delivery', () => store.db.prepare('SELECT state FROM hook_runs').get()?.state === 'completed');
+    assert.equal(received.length, 1);
+    assert.equal(received[0].ticket, 'WH-2');
+    assert.equal(received[0].key, `places:${received[0].id}:local-only`);
+  } finally { store.db.close(); }
 });

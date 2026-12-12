@@ -73,6 +73,36 @@ To use [Windows PowerShell](../examples/record-event.ps1) instead, substitute th
 
 One command at a time runs across the database, in an interactive Places instance. `timeoutMs` is 100–20000 (default 10000); `retries` is 0–3 (default 0), with 1, 2 and 4 second delays. A failure or timeout may occur **after** an effect. Keep retries off unless the receiver deduplicates by key; the demo scripts append and do not deduplicate. Activity → Jobs → Enter requests cancellation of a running command. Shutdown, timeout, disabling the rule or revoking approval also request termination. Termination targets the direct child, not descendants. Avoid launching detached work. Check for partial effects before retrying.
 
+## HTTP webhooks
+
+A webhook sends the **full event** to one approved destination. This can include ticket descriptions, properties, actor and session IDs, and both previous and current values. Use a test project with synthetic data first. Review the destination, matching criteria and data policy before approval. Never put tokens in a URL, ticket or rule.
+
+### Try it locally
+
+1. From this checkout run `node examples/webhook-receiver.mjs`. The [example receiver](../examples/webhook-receiver.mjs) binds only to `127.0.0.1:8787` and prints a small summary. If binding fails, stop here rather than sending to another process on that port.
+2. Append this rule to the test project's `hooks` array:
+
+```json
+{
+  "id": "local-review", "enabled": true,
+  "event": "places:task.status_changed", "when": { "to": "review" },
+  "action": {
+    "type": "webhook", "url": "http://127.0.0.1:8787/events",
+    "timeoutMs": 5000, "retries": 0
+  }
+}
+```
+
+3. In project Settings press `r`, open **webhook · local-review**, review the definition, Tab to the confirmation, type `TRUST` and save. Enable the global switch after checking other projects. Both opt-ins and the exact approval are required. A destination or filter change needs new approval. Approval is local to this project in the shared database, not a setting in JSON.
+4. Move a ticket to review. Compare the printed ticket key and event ID with Activity → `j`. Revoke trust with Enter on the approved rule before stopping the local receiver with Ctrl+C.
+
+### Request and credential contract
+
+- Use a canonical absolute HTTPS URL. Plain HTTP is accepted only for literal `127.0.0.1` and `[::1]`. URL credentials, queries, fragments, noncanonical paths and arbitrary extra headers are rejected. Redirects are never followed. Only approve destinations you control or trust to receive the data.
+- To authenticate, add `"bearerEnv": "PLACES_WEBHOOK_REVIEW_TOKEN"` inside the action. Supply its value via the environment of **each eligible Pi process**, not the config file or command line. Only names starting with `PLACES_WEBHOOK_` followed by uppercase letters, digits or underscores are accepted. The worker reads the value at delivery and sends `Authorization: Bearer <value>`. Missing or invalid credentials fail without a request. Use a dedicated least-privilege token. The local demo does not need one.
+- The worker POSTs the UTF-8 [event envelope](events.md) without `delivery`, with `Content-Type: application/json` and `Idempotency-Key: places:<eventId>:<hookId>`. Only 2xx counts as accepted. Response bodies and raw errors are discarded. Store deduplication keys durably at the receiver, scoped to the sending database. The demo only deduplicates in memory until it exits.
+- One webhook can run per database at a time, independently of commands. `timeoutMs` is 100–20000 (default 10000); `retries` is 0–3 (default 0). Transport failures, timeouts, HTTP 408, 429 and 5xx can retry after 1, 2 and 4 seconds with the **same key**. Other HTTP errors require manual intervention. Activity → Jobs → Enter requests cancellation; aborting a request cannot recall data already sent or undo remote effects.
+
 ## Delivery and recovery
 
 - A committed mutation and its matching jobs share a transaction. A unique event/rule pair prevents duplicate jobs. Jobs store a definition fingerprint, not executable arguments. A worker rechecks the global switch, project, rule and fingerprint immediately before delivery. Disabled, missing or changed definitions cancel old work.

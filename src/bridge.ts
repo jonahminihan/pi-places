@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { placesHome } from './config.ts';
 import { openStore, type Store } from './database.ts';
 import { eventCursor, type DeliveredEvent } from './events.ts';
-import { deliverCommand, deliverNext } from './jobs.ts';
+import { deliverAction, deliverNext } from './jobs.ts';
 
 interface BridgeOptions {
   emit: (event: DeliveredEvent) => void;
@@ -20,7 +20,7 @@ export async function startBridge(runtimeId: string, options: BridgeOptions) {
   let drain: (() => void) | undefined;
   let busy = false, stopped = false, reported = false;
   const shutdown = new AbortController();
-  let command: Promise<void> | undefined;
+  const running = new Map<string, Promise<void>>();
   if (exists()) {
     store = await openStore(home, runtimeId);
     drain = eventCursor(store, options.emit);
@@ -39,7 +39,10 @@ export async function startBridge(runtimeId: string, options: BridgeOptions) {
       drain!();
       if (options.notify) {
         deliverNext(store, options.notify);
-        command ??= deliverCommand(store, shutdown.signal).catch(options.report).finally(() => { command = undefined; });
+        for (const kind of ['command','webhook'] as const) {
+          if (!running.has(kind)) running.set(kind, deliverAction(store, kind, shutdown.signal)
+            .catch(options.report).finally(() => { running.delete(kind); }));
+        }
       }
       reported = false;
     } catch (err) {
@@ -56,7 +59,7 @@ export async function startBridge(runtimeId: string, options: BridgeOptions) {
       stopped = true;
       clearInterval(timer);
       shutdown.abort();
-      await command;
+      await Promise.all(running.values());
       try { drain?.(); } finally { store?.db.close(); }
     },
   };

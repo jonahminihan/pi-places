@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { destination } from './webhook.ts';
 import type { Store } from './database.ts';
 import { readEvents, type PlacesEvent } from './events.ts';
 
@@ -10,8 +11,9 @@ const triggers = new Set(['places:task.created', 'places:task.status_changed', '
 type Choice = string | string[];
 type Scalar = string | number | boolean | null;
 export type CommandAction = { type: 'command'; executable: string; args: string[]; timeoutMs?: number; retries?: number };
+export type WebhookAction = { type: 'webhook'; url: string; bearerEnv?: string; timeoutMs?: number; retries?: number };
 export type Rule = {
-  id: string; enabled: true; event: string; action: { type: 'notify' } | CommandAction;
+  id: string; enabled: true; event: string; action: { type: 'notify' } | CommandAction | WebhookAction;
   when?: { from?: Choice; to?: Choice; actor?: Choice; source?: Choice; ready?: boolean;
     properties?: Record<string, Scalar | Scalar[]> };
 };
@@ -23,11 +25,14 @@ function validAction(a: Record<string, unknown>) {
   if (a.type === 'notify') return only(a, ['type']);
   const bound = (v: unknown, min: number, max: number) => v === undefined ||
     (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max);
+  if (!bound(a.timeoutMs, 100, 20000) || !bound(a.retries, 0, 3)) return false;
+  if (a.type === 'webhook') return only(a, ['type','url','bearerEnv','timeoutMs','retries']) && !!destination(a.url) &&
+    (a.bearerEnv === undefined || (typeof a.bearerEnv === 'string' && /^PLACES_WEBHOOK_[A-Z0-9_]+$/.test(a.bearerEnv)));
   const literal = (v: unknown) => typeof v === 'string' && !/[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/.test(v);
   return a.type === 'command' && only(a, ['type','executable','args','timeoutMs','retries']) &&
     typeof a.executable === 'string' && literal(a.executable) && isAbsolute(a.executable) &&
     (process.platform !== 'win32' || /^[a-z]:[\\/].+\.exe$/i.test(a.executable)) &&
-    Array.isArray(a.args) && a.args.every(literal) && bound(a.timeoutMs, 100, 20000) && bound(a.retries, 0, 3);
+    Array.isArray(a.args) && a.args.every(literal);
 }
 
 export function notificationRule(raw: unknown) {

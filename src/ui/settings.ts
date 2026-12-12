@@ -86,7 +86,7 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
         rows.push({ text: `${rule.action.type} · ${rule.id} · ${hook.enabled === true ? 'on' : 'off'} · ${approved ? 'trusted' : 'needs approval'}`,
           open: () => approved ? ui.confirm(`Revoke trust for ${rule.id}?`, change) : hook.enabled !== true ?
             ui.saved('Enable the rule in project JSON before reviewing it') :
-            ui.form(form('Review command · runs as you', [['Definition', preview, { multiline: true }], ['Type TRUST to approve']],
+            ui.form(form(rule.action.type === 'webhook' ? 'Review webhook · sends full event data' : 'Review command · runs as you', [['Definition', preview, { multiline: true }], ['Type TRUST to approve']],
               ([definition, answer]) => {
                 if (definition !== preview || answer !== 'TRUST') throw new Error('Leave the definition unchanged and type TRUST');
                 change();
