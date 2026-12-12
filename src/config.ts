@@ -1,9 +1,27 @@
+import { type Fields, validateFields } from './fields.ts';
 import { randomUUID } from 'node:crypto';
 import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, normalize, isAbsolute } from 'node:path';
 
-const defaults = {
+export function directory(value?: string | null) {
+  const path = value?.trim();
+  if (!path) return null;
+  if (path === '~' || /^~[\\/]/.test(path)) return join(homedir(), path.slice(2));
+  if (!isAbsolute(path)) throw new Error('Use an absolute directory or leave it blank');
+  return normalize(path);
+}
+
+export type WorkflowConfig = {
+  statuses: { id: string; label: string; color?: string }[];
+  initialStatus: string;
+  workflow?: { available: string[]; working?: string; review?: string; completed: string[] };
+  fields?: { projects?: Fields; tasks?: Fields };
+  board?: { showIds?: boolean; showReady?: boolean };
+  hooks?: { when?: { to?: string | string[]; from?: string | string[] } }[];
+};
+
+const defaults: WorkflowConfig = {
   statuses: [
     { id: 'backlog', label: 'Backlog' }, { id: 'todo', label: 'Todo' },
     { id: 'inprogress', label: 'In Progress' }, { id: 'review', label: 'Review' },
@@ -47,7 +65,7 @@ export function initializeHome(home: string) {
   ensureConfig(home, JSON.stringify({ version: 1, defaults, automation: { enabled: false } }, null, 2) + '\n');
 }
 
-function parseConfig(text: string, path: string) {
+export function parseConfig(text: string, path: string) {
   try {
     return JSON.parse(text);
   } catch (error) {
@@ -55,7 +73,7 @@ function parseConfig(text: string, path: string) {
   }
 }
 
-function validate(config: typeof defaults, file: string) {
+export function validate(config: WorkflowConfig, file: string) {
   if (!Array.isArray(config?.statuses) || typeof config.initialStatus !== 'string' ||
       !config.statuses.every(s => typeof s?.id === 'string' && s.id.trim()) ||
       new Set(config.statuses.map(s => s.id)).size !== config.statuses.length ||
@@ -77,6 +95,21 @@ function validate(config: typeof defaults, file: string) {
       throw new Error(`${file}: completed statuses cannot also be available for claims`);
     }
   }
+  const validId = (id: string) => config.statuses.some(s => s.id === id);
+  for (const status of config.statuses) {
+    if ((status.label !== undefined && typeof status.label !== 'string') ||
+        (status.color !== undefined && typeof status.color !== 'string')) throw new Error(`${file}: invalid status label or color`);
+  }
+  for (const id of [roles?.working, roles?.review]) {
+    if (id && !validId(id)) throw new Error(`${file}: unknown workflow status ${id}`);
+  }
+  for (const hook of config.hooks ?? []) {
+    for (const ref of [hook.when?.from, hook.when?.to]) {
+      if (ref && !(Array.isArray(ref) ? ref : [ref]).every(validId)) throw new Error(`${file}: unknown status in hook`);
+    }
+  }
+  validateFields(config.fields?.projects ?? {});
+  validateFields(config.fields?.tasks ?? {});
   return config;
 }
 

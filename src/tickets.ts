@@ -1,4 +1,5 @@
-import { projectConfig } from './config.ts';
+import { fieldValues } from './fields.ts';
+import { projectConfig, type WorkflowConfig } from './config.ts';
 import { type Origin, recordEvent } from './core.ts';
 import { type Store, transaction } from './database.ts';
 
@@ -88,12 +89,29 @@ export interface TaskPatch {
 }
 
 export function updateTask(store: Store, id: number, version: number, patch: TaskPatch, origin: Origin) {
-  const { db } = store;
-  const config = patch.status !== undefined || patch.beforeId !== undefined ? configFor(store, getTask(store, id)) : null;
-  return transaction(db, () => {
+  return transaction(store.db, () => applyPatch(store, id, version, patch, origin));
+}
+
+// A bulk move uses the same event/claim logic and preserves archived tickets.
+export function migrateStatus(store: Store, projectId: number, config: WorkflowConfig, from: string, to: string,
+  count: number, origin: Origin) {
+  if (!store.db.isTransaction) throw new Error('Status migration requires a transaction');
+  const rows = store.db.prepare('SELECT id, version FROM tasks WHERE projectid=? AND status=? ORDER BY position, id').all(projectId, from);
+  if (rows.length !== count) throw new Error('Ticket count changed. Refresh and review again.');
+  let position = Number(store.db.prepare('SELECT coalesce(max(position), 0) AS last FROM tasks WHERE projectid=? AND status=?').get(projectId, to)?.last);
+  for (const row of rows) {
+    position += 1024;
+    applyPatch(store, Number(row.id), Number(row.version), { status: to }, origin, { config, position });
+  }
+}
+
+function applyPatch(store: Store, id: number, version: number, patch: TaskPatch, origin: Origin,
+  migration?: { config: WorkflowConfig; position: number }) {
+    const { db } = store;
     const old = getTask(store, id);
+    const config = migration?.config ?? (patch.status !== undefined || patch.beforeId !== undefined || patch.properties !== undefined ? configFor(store, old) : null);
     if (old.version !== version) throw new VersionConflict(old);
-    if (old.archived_at !== null && patch.archived !== false) throw new Error(`${old.key} is archived`);
+    if (!migration && old.archived_at !== null && patch.archived !== false) throw new Error(`${old.key} is archived`);
     const now = Date.now();
     const name = patch.name?.trim() ?? old.name;
     if (!name) throw new Error('A ticket name is required');
@@ -105,12 +123,12 @@ export function updateTask(store: Store, id: number, version: number, patch: Tas
     if (patch.beforeId !== undefined && config?.workflow?.completed?.includes(status)) {
       throw new Error('Completed columns are ordered by completion time');
     }
-    const position = moved || patch.beforeId !== undefined || old.archived_at !== null
-      ? insertionPosition(store, old, status, patch.beforeId ?? null) : old.position;
+    const position = migration?.position ?? (moved || patch.beforeId !== undefined || old.archived_at !== null
+      ? insertionPosition(store, old, status, patch.beforeId ?? null) : old.position);
     const ready = patch.ready ?? old.ready;
     const description = patch.description ?? old.description;
-    const properties = JSON.stringify(patch.properties ?? old.properties);
-    const archived = patch.archived ? now : null;
+    const properties = JSON.stringify(patch.properties ? fieldValues(config?.fields?.tasks, patch.properties) : old.properties);
+    const archived = migration ? old.archived_at : patch.archived ? now : null;
     const events: `places:task.${string}`[] = [];
     if (name !== old.name || description !== old.description || properties !== JSON.stringify(old.properties)) events.push('places:task.updated');
     if (ready !== old.ready) events.push('places:task.ready_changed');
@@ -131,5 +149,4 @@ export function updateTask(store: Store, id: number, version: number, patch: Tas
       if (claim) recordEvent(store, origin, task.projectid, id, 'places:claim.released', claim, null);
     }
     return task;
-  });
 }

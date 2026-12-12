@@ -52,6 +52,8 @@ const migrations = [`
   ) STRICT;
   CREATE INDEX claim_expiry ON claims(expires_at);
   CREATE INDEX task_history ON events(taskid, id);
+`, `
+  ALTER TABLE projects ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
 `];
 
 export type Store = { db: DatabaseSync; home: string };

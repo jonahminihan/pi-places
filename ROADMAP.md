@@ -23,7 +23,7 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] Add persistent, attributed, timestamped Markdown comments for people and agents. Support listing and posting without replacing the ticket description.
 - [x] Add directed dependencies and reverse “blocks” links. Reject self-links, duplicates and cycles. Show unresolved blockers separately from readiness. Start with same-project links; do not silently resolve a dependency by archiving it.
 - [x] Implement ticket, comment and dependency services. Use optimistic versions for edits, gapped positions and transactional column rebalancing for moves. Return the current ticket on a version conflict.
-- [ ] Extend project services with editing/archive and wire conflict recovery into the UI (phases 2–3).
+- [x] Extend project services with editing/archive and reject stale edits with cancel/reload instructions. Ticket editor conflict recovery remains in phase 3.
 - [x] Persist project and ticket creation events atomically with their records; expose creation and listing through `/places` commands (see [README](README.md)).
 - [x] Persist ticket, comment, dependency and claim mutations with event ID, schema version, time, project/ticket IDs, actor, source, session, before/after changes and parent event. Live post-commit dispatch belongs to phase 5.
 - [x] Add atomic claims with ownership, heartbeat, expiration and release. A ticket is ready when sufficiently specified for work; status, blockers and existing claims are separate eligibility checks. Claiming the next eligible ticket must be safe across processes.
@@ -32,15 +32,17 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 
 ## 2. One Places UI, including configuration
 
-- [ ] Register `/places` to open one persistent keyboard-driven Pi TUI. Board, Projects, Settings and Activity are pages inside the same shell, not separate command sessions. Direct commands should deep-link into that shell. Open Projects if nothing is selected.
-- [ ] Provide visible page navigation, keyboard help and back behavior. Preserve page focus, filters and scroll per project; prompt before discarding dirty forms. Close dialogs or cancel moves before exiting the shell. Test in Rex (Ghostty-based), including resize, narrow layouts and theme changes. No mouse dependency.
-- [ ] Projects page: search, select, create, edit, archive, show counts and set or clear an optional directory. Directory-free projects are first-class. Resolve explicit session selection before the closest matching directory ancestor; handle Windows path boundaries and casing. Restore selections on session resume without changing other sessions.
-- [ ] Show the current project name via Pi's footer status API, without replacing the footer. Refresh on selection, rename, session switch and reload.
-- [ ] Support global defaults and project overrides through both JSON and Settings. Copy the default ordered statuses into new projects: `backlog → todo → inprogress → review → done`. Initial status is `backlog`. Stable IDs are distinct from editable labels and colors.
-- [ ] Settings page: edit project details, directory, status order/labels/colors, initial status, workflow roles (available, working, review, completed), custom fields, board preferences and automation settings. Support global defaults separately from existing projects.
-- [ ] Add safe status migration: preview affected ticket counts, require a destination before removing an occupied status, and keep unknown statuses visible after manual edits. Validate references in workflows/hooks. Make config writes atomic, detect concurrent changes, recover interrupted migrations and report invalid JSON with actionable locations.
-- [ ] Define typed project/task fields backed by JSON: string, multiline text, number, boolean, select, multiselect, date, URL and JSON. Generate forms with labels, defaults, required flags, constraints and card visibility. Preserve arbitrary extra properties and existing data when definitions change.
-- [ ] Verify switching Board → Projects → Settings → Board without closing Places, including a directory-free project. Confirm JSON edits and UI edits round-trip to the same effective configuration.
+- [x] Register `/places` to open one persistent keyboard-driven Pi TUI. Board, Projects, Settings and Activity are pages inside the same shell, not separate command sessions. Direct commands should deep-link into that shell. Open Projects if nothing is selected.
+- [x] Provide visible page navigation, keyboard help, per-page cursor positions, project search and dirty form guards. Verify navigation, narrow resize, light theme and dialog dismissal in Rex. Drag cancellation and column scroll state belong to phase 3.
+- [x] Projects page: search, select, create, edit, archive, show counts and set or clear an optional directory. Directory-free projects are first-class. Resolve explicit session selection before the closest matching directory ancestor; handle Windows path boundaries and casing.
+- [x] Show the current project name via Pi's footer status API. Verify selection, rename, archive and reopening the shell.
+- [ ] Verify branch-based selection and footer restoration across a persisted Pi session resume, reload and session switch with two running instances.
+- [x] Support global defaults and project overrides through both JSON and Settings. Copy the default ordered statuses into new projects: `backlog → todo → inprogress → review → done`. Initial status is `backlog`. Stable IDs are distinct from editable labels and colors.
+- [x] Settings page: edit project details, directory, status order/labels/colors, initial status, workflow roles, custom field definitions, board ID/readiness preferences and global automation flag. Support global defaults separately from existing projects. Hook execution and trust controls remain in phase 5.
+- [x] Add safe two-step status migration (move, then remove the empty status; see [configuration](docs/configuration.md)): preview affected ticket counts, require a destination before removing an occupied status, and keep unknown statuses visible after manual edits. Validate references in workflows/hooks. Make config writes atomic, detect concurrent changes, recover interrupted migrations and report invalid JSON with actionable locations.
+- [x] Define typed project/task fields backed by JSON, with defaults, validation, project inputs, card visibility metadata and preservation of extra properties.
+- [ ] Add dedicated multiline and choice controls to the generated forms, and use field definitions in the ticket editor and on cards (phase 3).
+- [x] Verify switching Board → Projects → Settings → Board without closing Places, including a directory-free project. Confirm JSON edits and UI edits round-trip to the same effective configuration.
 
 ## 3. Board and ticket workflows
 

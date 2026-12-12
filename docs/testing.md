@@ -6,7 +6,7 @@ Run `npm run test:e2e` from the repository root. This opt-in smoke test uses rea
 
 - Run on the local machine with `rex` on PATH and its **local** server already running. Check `rex version` and `rex whoami`. Don't point the CLI at a remote host: the test uses local paths.
 - Pi's installer normally provides `~/.pi/agent/bin/pi-launcher.js`. For a different installation, set `PLACES_PI_LAUNCHER` to the absolute path of Pi's JavaScript CLI entry point, not a `.cmd` or shell wrapper.
-- The package test runs `/places` and verifies project creation, ticket creation, listing and committed events using the temporary `pi.home` path. The baseline smoke test checks Pi's built-in English `/settings` menu. If Pi changes its startup or settings text, check the last live frame in the failure before changing the assertions.
+- The package test runs `/places` and verifies project creation, ticket creation, listing and committed events using the temporary `pi.home` path. The page tests create a directory-free project, switch between all four pages, edit a status, resize to 48×20, check selection on reopening, and exercise a light-theme rename, discard, filter, settings scope and archive flow. The baseline smoke test checks Pi's built-in English `/settings` menu. If Pi changes its startup or settings text, check the last live frame in the failure before changing the assertions.
 
 ## How it works
 
@@ -20,6 +20,6 @@ Run `npm run test:e2e` from the repository root. This opt-in smoke test uses rea
 
 ## Extending coverage
 
-Pass `startPi(t, { extension: absoluteEntryPath })` to load only the extension under test. Wait for a Places-specific readiness marker before sending `/places`. Add tests for navigation between pages, form validation, pickup/drop and cancellation, and the completed-ticket dialog. Pair frame checks with assertions against the temporary database. Use separate render tests for many dimensions and manual Rex checks for fonts, flicker and perceived responsiveness. Consider a separate PTY plus emulator backend only for environments without Rex.
+Pass `startPi(t, { extension: absoluteEntryPath })` to load only the package under test. Wait for a Places-specific readiness marker before sending `/places`. Extend coverage to pickup/drop and cancellation, and the completed-ticket dialog. Pair frame checks with assertions against the temporary database. Use separate render tests for many dimensions and manual Rex checks for fonts, flicker and perceived responsiveness. Consider a separate PTY plus emulator backend only for environments without Rex.
 
 References: [Rex agents](https://www.superlogical.com/rex/docs/automate/agent-skill), `rex skill show`, `rex block call --help`, `rex api describe com.superlogical.terminal.format`, `rex api describe com.superlogical.terminal.resize`.

@@ -11,7 +11,7 @@ function rex(...args) {
 }
 
 // Start the installed Pi CLI directly, never an interactive shell or a user's pane.
-export function startPi(t, { extension } = {}) {
+export function startPi(t, { extension, theme } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'places-rex-'));
   let session;
   t.after(() => {
@@ -23,7 +23,7 @@ export function startPi(t, { extension } = {}) {
     '--env', `PLACES_HOME=${join(root, 'places')}`, '--', process.execPath, launcher,
     '--agent-dir', join(root, 'pi'), '--offline', '--no-session', '--no-tools', '--no-mcp',
     '--no-extensions', '--no-skills', '--no-themes', '--no-context-files', '--no-prompt-templates',
-    ...(extension ? ['-e', extension] : [])));
+    ...(theme ? ['--use-theme', theme] : []), ...(extension ? ['-e', extension] : [])));
   session = created.session_id;
   const block = created.initial_windows[0].block_ids[0];
   if (!session || !block) throw new Error('Missing Rex test session or block ID');

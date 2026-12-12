@@ -1,9 +1,14 @@
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { placesHome } from './config.ts';
+import { projects, resolveProject } from './projects.ts';
+import { pages, showPlaces } from './ui/app.ts';
+import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { createProject, createTask, listProjects, listTasks, type Origin } from './core.ts';
 import { openStore, type Store } from './database.ts';
 
 function command(store: Store, args: string, origin: Origin) {
-  if (!args || args === 'projects') {
+  if (args === 'list') {
     const projects = listProjects(store);
     return projects.length ? projects.map(p => `${p.key} · ${p.name}`).join('\n')
       : 'No projects yet. Try /places project new PL Places';
@@ -24,15 +29,41 @@ function command(store: Store, args: string, origin: Origin) {
 }
 
 export default function places(pi: ExtensionAPI) {
-  pi.on('session_start', (_event, ctx) => {
-    if (ctx.hasUI) ctx.ui.setStatus('places', '◆ Places');
-  });
+  const selection = 'places:selection';
+  function selected(ctx: ExtensionContext) {
+    const entry = ctx.sessionManager.getBranch().findLast(e => e.type === 'custom' && e.customType === selection);
+    return entry?.type === 'custom' && typeof entry.data === 'number' ? entry.data : undefined;
+  }
+  function footer(ctx: ExtensionContext, name?: string) {
+    if (ctx.hasUI) ctx.ui.setStatus('places', `◆ ${name?.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ') ?? 'No project'}`);
+  }
+  async function refresh(_event: unknown, ctx: ExtensionContext) {
+    if (!ctx.hasUI) return;
+    if (!existsSync(join(placesHome(), 'places.db'))) return footer(ctx);
+    const store = await openStore();
+    try { footer(ctx, resolveProject(projects(store), ctx.cwd, selected(ctx))?.name); }
+    finally { store.db.close(); }
+  }
+  pi.on('session_start', refresh);
+  pi.on('session_tree', refresh);
   pi.registerCommand('places', {
-    description: 'List projects or create Places projects and tickets',
+    description: 'Open Places: board, projects, activity or settings',
     async handler(args, ctx) {
       try {
         const store = await openStore();
         try {
+          const page = pages.find(p => p.toLowerCase() === args.trim().toLowerCase());
+          if (!args.trim() || page) {
+            if (ctx.mode !== 'tui') throw new Error('Use /places list outside the interactive terminal');
+            let explicit = selected(ctx);
+            const active = resolveProject(projects(store), ctx.cwd, explicit);
+            await showPlaces(ctx, store, page ?? (active ? 'Board' : 'Projects'), explicit, (project, override) => {
+              if (explicit !== override) pi.appendEntry(selection, override ?? null);
+              explicit = override;
+              footer(ctx, project?.name);
+            });
+            return;
+          }
           const result = command(store, args.trim(), {
             actor: 'user', source: 'command', sessionId: ctx.sessionManager.getSessionId(),
           });

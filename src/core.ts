@@ -1,4 +1,5 @@
-import { projectConfig, projectDefaults } from './config.ts';
+import { fieldValues } from './fields.ts';
+import { projectConfig, projectDefaults, directory } from './config.ts';
 import { type Store, transaction } from './database.ts';
 
 export interface Origin {
@@ -35,8 +36,8 @@ export function createProject(store: Store, input: Details & { key: string; dire
     const row = db.prepare(`INSERT INTO projects
       (key, name, description, directory, properties, initial_config, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id, key, name, description, directory, properties`)
-      .get(key, input.name.trim(), input.description ?? '', input.directory?.trim() || null,
-        JSON.stringify(input.properties ?? {}), initial, now, now)!;
+      .get(key, input.name.trim(), input.description ?? '', directory(input.directory),
+        JSON.stringify(fieldValues(JSON.parse(initial).fields?.projects, input.properties)), initial, now, now)!;
     recordEvent(store, origin, Number(row.id), null, 'places:project.created', null, row);
     return { id: Number(row.id), key, name: String(row.name) };
   });
@@ -57,11 +58,11 @@ export function findProject(store: Store, key: string) {
 export function createTask(store: Store, key: string, input: Details & { ready?: boolean; status?: string }, origin: Origin) {
   if (!input.name.trim()) throw new Error('A ticket name is required');
   const project = findProject(store, key);
-  const config = projectConfig(store.home, project.id, project.initial);
-  const status = input.status ?? config.initialStatus;
-  if (!config.statuses.some(s => s.id === status)) throw new Error(`Unknown status: ${status}`);
   const { db } = store;
   return transaction(db, () => {
+    const config = projectConfig(store.home, project.id, project.initial);
+    const status = input.status ?? config.initialStatus;
+    if (!config.statuses.some(s => s.id === status)) throw new Error(`Unknown status: ${status}`);
     const counter = db.prepare(`UPDATE projects SET next_number=next_number+1
       WHERE id=? AND archived_at IS NULL RETURNING next_number-1 AS number`).get(project.id);
     if (!counter) throw new Error('Project no longer active');
@@ -70,7 +71,7 @@ export function createTask(store: Store, key: string, input: Details & { ready?:
       (projectid, number, name, description, properties, ready, status, status_entered_at, created_at, updated_at, position)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(position),0)+1024 FROM tasks
         WHERE projectid=? AND status=? AND archived_at IS NULL)) RETURNING *`)
-      .get(project.id, counter.number, input.name.trim(), input.description ?? '', JSON.stringify(input.properties ?? {}),
+      .get(project.id, counter.number, input.name.trim(), input.description ?? '', JSON.stringify(fieldValues(config.fields?.tasks, input.properties)),
         input.ready ? 1 : 0, status, now, now, now, project.id, status)!;
     recordEvent(store, origin, project.id, Number(task.id), 'places:task.created', null, task);
     return { id: Number(task.id), key: `${project.key}-${task.number}`, name: String(task.name), status };

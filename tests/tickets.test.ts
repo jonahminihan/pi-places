@@ -157,9 +157,9 @@ test('schema 1 upgrades in place without losing prior tickets, history, or numbe
   try {
     createProject(old, { name: 'Existing', key: 'PL' }, actor);
     createTask(old, 'PL', { name: 'Original' }, actor);
-    // Remove exactly the objects added by migration 2, leaving the original tables intact.
+    // Remove the objects added after schema 1, leaving the original tables intact.
     old.db.exec(`DROP TABLE comments; DROP TABLE dependencies; DROP TABLE claims;
-      DROP INDEX task_history; PRAGMA user_version=1`);
+      DROP INDEX task_history; ALTER TABLE projects DROP COLUMN version; PRAGMA user_version=1`);
   } finally { old.db.close(); }
   const upgraded = await openStore(home);
   try {

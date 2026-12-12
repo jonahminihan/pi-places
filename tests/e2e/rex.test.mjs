@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { startPi } from './rex.mjs';
 
 test('Places package creates a project and ticket in an isolated database', async t => {
   const pi = startPi(t, { extension: resolve('.') });
-  await pi.waitFor('Places footer', frame => frame.includes('◆ Places'));
+  await pi.waitFor('Places footer', frame => frame.includes('◆ No project'));
   for (const [command, expected] of [
-    ['/places', 'No projects yet'],
+    ['/places list', 'No projects yet'],
     ['/places project new RX Rex demo', 'Created RX: Rex demo'],
     ['/places task new RX Test ticket', 'Created RX-1: Test ticket'],
     ['/places tasks RX', 'RX-1 [backlog] Test ticket'],
@@ -26,6 +27,89 @@ test('Places package creates a project and ticket in an isolated database', asyn
   } finally {
     db.close();
   }
+});
+
+test('Places pages, directory-free creation, status editing and selection persist across reopening', async t => {
+  const pi = startPi(t, { extension: resolve('.') });
+  const see = text => pi.waitFor(text, frame => frame.includes(text));
+  await see('◆ No project');
+  pi.send('/places');
+  await see('/places');
+  pi.key('enter');
+  await see('No projects yet');
+  pi.key('n');
+  await see('New project');
+  pi.send('RX');
+  pi.key('tab');
+  pi.send('Rex demo');
+  await see('Rex demo');
+  pi.key('ctrl+s');
+  await see('[Board]');
+  pi.key('tab');
+  await see('RX · Rex demo');
+  await see('No directory');
+  pi.key('tab');
+  await see('project.created');
+  pi.key('tab');
+  await see('Project details & directory');
+  pi.key('down', 'down', 'down', 'enter');
+  await see('Edit status · backlog');
+  pi.key('ctrl+u');
+  pi.send('Ideas');
+  pi.key('ctrl+s');
+  await see('Settings saved');
+  pi.key('tab');
+  await see('[Board]');
+  await see('Ideas');
+  pi.resize(48, 20);
+  await pi.waitFor('narrow layout', frame => /^─{48}$/m.test(frame) && frame.includes('Ideas'));
+  pi.key('escape');
+  await pi.waitFor('project footer', frame => frame.includes('◆ Rex demo') && !frame.includes('[Board]'));
+  pi.send('/places');
+  pi.key('enter');
+  await see('[Board]');
+  assert.equal(JSON.parse(readFileSync(join(pi.home, 'projects', '1', 'config.json'), 'utf8')).statuses[0].label, 'Ideas');
+  pi.key('escape');
+});
+
+test('Light theme: project editing, discard protection, search, scope switching and archive', async t => {
+  const pi = startPi(t, { extension: resolve('.'), theme: 'light' });
+  const see = text => pi.waitFor(text, frame => frame.includes(text));
+  await see('◆ No project');
+  pi.send('/places project new UI Sample');
+  pi.key('enter');
+  await see('Created UI: Sample');
+  pi.send('/places projects');
+  pi.key('enter');
+  await see('UI · Sample');
+  pi.key('enter');
+  await see('[Board]');
+  pi.key('tab', 'e');
+  await see('Edit UI');
+  pi.send(' ignored');
+  pi.key('escape');
+  await see('Discard changes?');
+  pi.key('y');
+  await see('UI · Sample');
+  pi.key('e', 'ctrl+u');
+  pi.send('Renamed');
+  pi.key('ctrl+s');
+  await see('UI · Renamed');
+  await see('◆ Renamed');
+  pi.key('f');
+  pi.send('missing');
+  pi.key('enter');
+  await see('No matches');
+  pi.key('escape');
+  await see('UI · Renamed');
+  pi.key('tab', 'tab', 'g');
+  await see('Global defaults');
+  pi.key('shift+tab', 'shift+tab', 'a');
+  await see('Archive Renamed?');
+  pi.key('y');
+  await see('Project archived');
+  await see('◆ No project');
+  pi.key('escape');
 });
 
 test('Pi in Rex: command input, navigation, live resize and dismissal', async t => {
