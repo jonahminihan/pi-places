@@ -33,4 +33,4 @@ See [README.md](README.md) for the sandbox and supported `/places` commands. `np
 
 - Keep test data in unique temporary directories. Honor `PLACES_HOME` for all Places paths; never seed, migrate or delete the user's `~/.places` during tests.
 - The harness creates its own Rex session and temporary Pi config. Always target both returned session and block IDs. Never send input to the current pane, switch the user's focus, or kill unrelated sessions. Register cleanup even for failed assertions.
-- Use local commands and simulated agent runners by default. Pi's `--offline` disables startup requests, not all networking. Ask before running model-consuming tests or sending data to external services.
+- Use local commands and simulated agent runners by default. Pi's `--offline` disables startup requests, not all networking. Ask before running model-consuming tests or sending data to external services. Keep `tests/live/run.ts` separate from all default test scripts. `npm run test:live -- --confirm-subscription` consumes ChatGPT quota and requires explicit permission for each new trial batch; see [live trials](docs/testing.md#live-subscription-trials).

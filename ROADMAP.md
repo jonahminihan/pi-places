@@ -65,7 +65,7 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] `places-work`: discover workflow roles, claim eligible work, respect dependencies, implement, verify, update the ticket and release the claim. Post meaningful progress comments about **every five minutes** during long tasks, at the next available checkpoint after a blocking operation, and immediately on blockers. Avoid repetitive filler. Always finish with a summary of changes, verification, outstanding issues and next status, including on failure when possible. Skill guidance is not a guaranteed timer.
 - [x] `places-review`: independently check requirements, changes and tests, comment with findings and route for rework or completion according to project roles.
 - [x] Verify UI and tool status changes produce the same business event. Test competing claimants, custom workflow roles, guarded writes and independent review handoff. Verify real Pi discovery of all tools and skills in Rex.
-- [ ] With approval for model usage, run a live skill-driven workflow to evaluate model decisions, tool/event parity, progress cadence and final summaries. Offline tests verify tool mechanics, not model behavior.
+- [x] Live `places-work` trial with ChatGPT GPT-6 Luna: observed tool/event parity, milestone and closing comments, review handoff and release with an explicit project and claim role. The first, less specific attempt stopped before claiming. The successful task was shorter than five minutes; long-running progress cadence remains unmeasured.
 
 ## 5. Events and automation
 
@@ -79,10 +79,10 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] **Extension events:** document and test `pi.events.on` listeners with typed payloads, local versus remote delivery and cleanup.
 - [x] **Command hooks:** executable plus argument array, JSON stdin and documented environment variables. No shell interpolation of ticket data. Include PowerShell and cross-platform examples.
 - [x] **Current-session prompts:** inline prompts or Markdown templates, routed only to the intended session. Queue follow-ups while busy; surface unavailable targets instead of hijacking another session.
-- [ ] Verify live prompt submission and follow-up with a model after approval. Offline checks cover routing with a recording sender and real Settings approval/revocation in Rex.
+- [x] Live prompt submission and busy follow-up returned both ticket keys in order in one Pi SDK session. Rex separately verifies Settings approval/revocation without model calls.
 - [x] **Background Pi agents:** publish agent outcomes, compare SDK and CLI isolation, then implement independent sessions, explicit project workspace, model/tool policy, bounded concurrency, cancellation, progress comments, claim recovery and final results. Require a workspace choice for filesystem work on directory-free projects. Evaluate Git worktrees for parallel edits.
 - [x] **HTTP webhooks:** opt-in destinations, JSON events, secret references, timeouts, bounded retries and idempotency headers. Include a local receiver example.
-- [ ] Live background-agent trial after approval. Offline tests use real in-memory SDK sessions and scripted model streams. The first version serializes agents and stages one approved file per job; evaluate automatic worktrees before enabling parallel agents.
+- [x] Live GPT-6 Luna worker saved the approved test file, posted a report, moved to review and released its claim. [Live trials](docs/testing.md#live-subscription-trials) are separate from offline tests. The first version serializes agents and stages one approved file per job; evaluate automatic worktrees before enabling parallel agents.
 - [x] Activity page: show event history, queued/running/failed jobs, agent progress, redacted output, cancel and manual retry. Surface pending jobs after restart.
 - [x] Test three Pi sessions receiving one event but only one claiming each job, failure after an external side effect, restart, offline sessions, loops, timeouts, cancellation and untrusted configs.
 

@@ -36,7 +36,27 @@ Pass `startPi(t, { extension: absoluteEntryPath })` to load only the package und
 
 ## Event delivery and command hooks
 
-`node --test tests/events.test.ts` covers rollback, cursor behavior, stale leases, ambiguous delivery, trust changes, retries, timeouts and cancellation. `node --test tests/e2e/events.test.mjs` shares **one temporary Places home** between three isolated Pi sessions. A test-only listener counts local and remote deliveries. The test approves the local Node example through Settings and checks that one JSON record lands under the temporary home. Webhook cases start HTTP listeners on ephemeral `127.0.0.1` ports only. They check definition approval, credential redaction, redirects, timeouts, cancellation, idempotent retries and real Pi delivery to `examples/webhook-receiver.mjs`. Prompt tests use a recording sender, not a model: they check runtime and session identity, idle versus busy delivery, content-based template approval, loop suppression, failure redaction and expiry. Rex verifies review of the example Markdown prompt and revocation without triggering the rule. This does not test a live model response. No test requires an external service or a model.
+`node --test tests/events.test.ts` covers rollback, cursor behavior, stale leases, ambiguous delivery, trust changes, retries, timeouts and cancellation. `node --test tests/e2e/events.test.mjs` shares **one temporary Places home** between three isolated Pi sessions. A test-only listener counts local and remote deliveries. The test approves the local Node example through Settings and checks that one JSON record lands under the temporary home. Webhook cases start HTTP listeners on ephemeral `127.0.0.1` ports only. They check definition approval, credential redaction, redirects, timeouts, cancellation, idempotent retries and real Pi delivery to `examples/webhook-receiver.mjs`. Prompt tests use a recording sender, not a model: they check runtime and session identity, idle versus busy delivery, content-based template approval, loop suppression, failure redaction and expiry. Rex verifies review of the example Markdown prompt and revocation without triggering the rule. This does not test a live model response. None of these offline tests requires an external service or a model.
+
+## Live subscription trials
+
+`npm test`, `npm run check` and `npm run test:e2e` **never launch these trials**. The standalone entry point `tests/live/run.ts` is outside both test globs and refuses to run without confirmation. Type checking it does not execute it. Keep it out of default CI.
+
+With explicit permission to spend ChatGPT quota, use Pi's OpenAI ChatGPT subscription login. The runner requires `openai/gpt-6-luna`, rejects `OPENAI_API_KEY` and registered provider overrides, and does not fall back to another model. A model listed by Pi is not necessarily available on your plan.
+
+```powershell
+# All three trials, or select just one by name:
+npm run test:live -- --confirm-subscription
+npm run test:live -- --confirm-subscription skill
+```
+
+Each invocation starts a **new** budget. The full run allows up to 26 SDK model streams, with retries and compaction disabled. Individual limits:
+
+- `prompts` (2): submit a durable prompt to an idle in-memory Pi session, enqueue a second while it streams, verify ordered ticket-key replies and both job outcomes.
+- `background` (10): run an approved worker on a synthetic ticket, inspect one saved file, the report, automatic review handoff and claim release.
+- `skill` (14): invoke `/skill:places-work` with the Places tools, check the comment milestones, working/review moves, claim lifecycle and final response. This short task does not measure five-minute progress cadence.
+
+Each trial uses its own temporary `PLACES_HOME`, synthetic ticket and workspace. Pi uses real subscription credentials. The provider receives test prompts, tool schemas and relevant synthetic content, including skill instructions and temporary paths. Sessions are in memory; no TUI, production tickets, repository editing tools or shell are needed. Results can vary: inspect failures rather than automatically rerunning. The request limit is not a guarantee about token or subscription usage.
 
 ## Offline release check
 
