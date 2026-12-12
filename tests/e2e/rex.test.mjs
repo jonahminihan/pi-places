@@ -36,7 +36,10 @@ test('Places pages, directory-free creation, status editing and selection persis
   pi.send('/places');
   await see('/places');
   pi.key('enter');
-  await see('No projects yet');
+  const panel = await see('No projects yet');
+  assert.match(panel, /^╭─+╮\n(?:│.*│\n)+╰─+╯$/m);
+  assert.match(panel, /^.*%.*◆ No project  \S+.*$/m);
+  assert.equal(panel.match(/◆ No project/g)?.length, 1);
   pi.key('n');
   await see('New project');
   pi.send('RX');
@@ -62,9 +65,9 @@ test('Places pages, directory-free creation, status editing and selection persis
   await see('[Board]');
   await see('Ideas');
   pi.resize(48, 20);
-  await pi.waitFor('narrow layout', frame => /^─{48}$/m.test(frame) && frame.includes('Ideas'));
+  await pi.waitFor('narrow layout', frame => /^╭─{46}╮$/m.test(frame) && /^╰─{46}╯$/m.test(frame) && frame.includes('Ideas'));
   pi.key('escape');
-  await pi.waitFor('project footer', frame => frame.includes('◆ Rex demo') && !frame.includes('[Board]'));
+  await pi.waitFor('project footer', frame => /^.*%.*◆ Rex demo  \S+.*$/m.test(frame) && !frame.includes('[Board]'));
   pi.send('/places');
   pi.key('enter');
   await see('[Board]');

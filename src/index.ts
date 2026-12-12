@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { placesHome } from './config.ts';
 import { projects, resolveProject } from './projects.ts';
+import { projectFooter } from './ui/footer.ts';
 import { pages, showPlaces } from './ui/app.ts';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { createProject, createTask, listProjects, listTasks, type Origin } from './core.ts';
@@ -40,9 +41,7 @@ export default function places(pi: ExtensionAPI) {
     const entry = ctx.sessionManager.getBranch().findLast(e => e.type === 'custom' && e.customType === selection);
     return entry?.type === 'custom' && typeof entry.data === 'number' ? entry.data : undefined;
   }
-  function footer(ctx: ExtensionContext, name?: string) {
-    if (ctx.hasUI) ctx.ui.setStatus('places', `◆ ${name?.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ') ?? 'No project'}`);
-  }
+  const { mount, update: footer } = projectFooter();
   async function refresh(_event: unknown, ctx: ExtensionContext) {
     if (!ctx.hasUI) return;
     if (!existsSync(join(placesHome(), 'places.db'))) return footer(ctx);
@@ -71,6 +70,7 @@ export default function places(pi: ExtensionAPI) {
       } : undefined,
       report: error => console.error('Places event bridge:', error),
     });
+    mount(ctx);
     await refresh(event, ctx);
   });
   pi.on('session_shutdown', async () => { await bridge?.close(); bridge = undefined; });

@@ -158,6 +158,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
     }, 600);
     timer.unref();
 
+    const pageHeight = () => Math.max(1, tui.terminal.rows - 16);
     function handle(data: string) {
       const cancel = keys.matches(data, 'tui.select.cancel');
       const accept = keys.matches(data, 'tui.select.confirm');
@@ -172,8 +173,8 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         if (cancel || accept) viewer = undefined;
         else if (keys.matches(data, 'tui.select.up')) viewer.offset = Math.max(0, viewer.offset - 1);
         else if (keys.matches(data, 'tui.select.down')) viewer.offset++;
-        else if (matchesKey(data, Key.pageDown)) viewer.offset += Math.max(1, tui.terminal.rows - 14);
-        else if (matchesKey(data, Key.pageUp)) viewer.offset = Math.max(0, viewer.offset - Math.max(1, tui.terminal.rows - 14));
+        else if (matchesKey(data, Key.pageDown)) viewer.offset += pageHeight();
+        else if (matchesKey(data, Key.pageUp)) viewer.offset = Math.max(0, viewer.offset - pageHeight());
         return;
       }
       if (help) { help = false; return; }
@@ -249,7 +250,9 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         try { handle(data); } catch (e) { error = e instanceof Error ? e.message : String(e); }
         tui.requestRender();
       },
-      render(width: number) {
+      render(columns: number) {
+        const padding = columns >= 60 ? ' ' : '';
+        const width = Math.max(1, columns - 2 - padding.length * 2);
         const accent = (s: string) => theme.fg('accent', s);
         const dim = (s: string) => theme.fg('dim', s);
         const scope = page === 'Settings' && (global || !active) ? 'Global defaults' : active?.name ?? 'No project';
@@ -259,7 +262,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         const hint = page === 'Projects' ? 'n New · e Edit · a Archive · f Find · u Auto'
           : page === 'Settings' ? (rows[index()]?.edit ? 'e Edit · p Dry run · t Toggle · d Remove' : 'g Scope · n Rule · j/k Reorder · d Remove')
           : page === 'Activity' ? (jobs ? 'Jobs · j Events · p Details · Enter Cancel/Retry' : 'Events · j Jobs') : '↑↓ Browse · r Refresh';
-        const height = Math.max(1, tui.terminal.rows - 14);
+        const height = pageHeight();
         let footer = `${hint} · Tab Page · h Help · Esc Close`;
         if (viewer) {
           const body = viewer.lines.flatMap(line => line ? wrapTextWithAnsi(clean(line), Math.max(1, width)) : ['']);
@@ -290,7 +293,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
           });
           footer = (dialog.preview ? 'Ctrl+P Dry run · ' : '') + (control.editor ? 'Enter Newline · ' : control.choices ? '←→ Choose · ' : '') + 'Tab Next · Ctrl+S Save · Esc Cancel';
         } else if (board) {
-          const view = board.render(theme, width, Math.max(5, tui.terminal.rows - 10));
+          const view = board.render(theme, width, Math.max(5, tui.terminal.rows - 12));
           lines.push(...view.lines);
           footer = view.footer;
         } else {
@@ -308,7 +311,14 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         else if (message) lines.push(theme.fg('success', message));
         if (confirmation) lines.push(theme.fg('warning', clean(confirmation.question)), 'y Yes · n No');
         else lines.push(dim(footer));
-        return lines.map(line => truncateToWidth(line, width));
+        if (columns < 3) return lines.map(line => truncateToWidth(line, columns));
+        const border = (s: string) => theme.fg('border', s);
+        const rail = '─'.repeat(columns - 2);
+        const edge = border('│');
+        return [border(`╭${rail}╮`), ...lines.map(line => {
+          const content = truncateToWidth(line, width);
+          return edge + padding + content + ' '.repeat(Math.max(0, width - visibleWidth(content))) + padding + edge;
+        }), border(`╰${rail}╯`)];
       },
     };
   });
