@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { placesHome } from './config.ts';
 import { openStore, type Store } from './database.ts';
 import { eventCursor, type DeliveredEvent } from './events.ts';
-import { deliverNext } from './jobs.ts';
+import { deliverCommand, deliverNext } from './jobs.ts';
 
 interface BridgeOptions {
   emit: (event: DeliveredEvent) => void;
@@ -19,6 +19,8 @@ export async function startBridge(runtimeId: string, options: BridgeOptions) {
   let store: Store | undefined;
   let drain: (() => void) | undefined;
   let busy = false, stopped = false, reported = false;
+  const shutdown = new AbortController();
+  let command: Promise<void> | undefined;
   if (exists()) {
     store = await openStore(home, runtimeId);
     drain = eventCursor(store, options.emit);
@@ -35,7 +37,10 @@ export async function startBridge(runtimeId: string, options: BridgeOptions) {
         drain = eventCursor(store, options.emit, 0);
       }
       drain!();
-      if (options.notify) deliverNext(store, options.notify);
+      if (options.notify) {
+        deliverNext(store, options.notify);
+        command ??= deliverCommand(store, shutdown.signal).catch(options.report).finally(() => { command = undefined; });
+      }
       reported = false;
     } catch (err) {
       if (!reported) options.report(err);
@@ -46,10 +51,12 @@ export async function startBridge(runtimeId: string, options: BridgeOptions) {
   timer.unref();
   return {
     poll,
-    close() {
+    async close() {
       if (stopped) return;
       stopped = true;
       clearInterval(timer);
+      shutdown.abort();
+      await command;
       try { drain?.(); } finally { store?.db.close(); }
     },
   };

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { recordEvent, type Origin } from './core.ts';
 import { transaction, type Store } from './database.ts';
 import { readEvents } from './events.ts';
+import { runCommand } from './command.ts';
 import { rulesFor, signature } from './rules.ts';
 
 const leaseMs = 30_000;
@@ -9,7 +10,7 @@ interface Lease { id: number; token: string }
 type State = 'pending' | 'leased' | 'running' | 'completed' | 'failed' | 'ambiguous' | 'canceled';
 interface Job {
   id: number; event_id: number; hook_id: string; action: string; attempts: number; state: State;
-  signature: string; projectid: number; taskid: number;
+  signature: string; projectid: number; taskid: number; cancel_requested: number;
 }
 const joined = `SELECT j.*, e.projectid, e.taskid FROM hook_runs j JOIN events e ON e.id=j.event_id`;
 
@@ -28,13 +29,15 @@ export function controlJob(store: Store, projectId: number, id: number, action: 
       transition(store, job, 'pending', 'Manual retry requested', Date.now(), origin);
     } else if (action === 'cancel' && ['pending','leased'].includes(job.state)) {
       transition(store, job, 'canceled', 'Canceled by user', Date.now(), origin);
+    } else if (action === 'cancel' && job.state === 'running' && job.action === 'command') {
+      store.db.prepare("UPDATE hook_runs SET cancel_requested=1,outcome='Stopping command' WHERE id=?").run(id);
     } else throw new Error('Job state changed; refresh before retrying');
   });
 }
 
 function transition(store: Store, job: Job, state: State, outcome: string | null, now: number, origin?: Origin) {
   const running = state === 'running';
-  store.db.prepare(`UPDATE hook_runs SET state=?, updated_at=?, outcome=?, lease_until=?,
+  store.db.prepare(`UPDATE hook_runs SET state=?, updated_at=?, outcome=?, lease_until=?, cancel_requested=0, available_at=0,
     lease_token=CASE WHEN ? THEN lease_token ELSE NULL END WHERE id=?`)
     .run(state, now, outcome, running ? now + leaseMs : null, Number(running), job.id);
   const summary = { jobId: job.id, hookId: job.hook_id, action: job.action, attempt: job.attempts };
@@ -51,18 +54,22 @@ function recover(store: Store, now: number) {
   for (const row of abandoned) transition(store, row as unknown as Job, 'ambiguous', 'Delivery interrupted; check before retrying', now);
 }
 
-export function reserveNotification(store: Store): Lease | undefined {
+export function reserveNotification(store: Store) { return reserve(store, 'notify'); }
+
+function reserve(store: Store, action: 'notify' | 'command'): Lease | undefined {
   if (!store.runtimeId) throw new Error('A worker runtime ID is required');
   const { db } = store;
   // Avoid taking a writer lock on every idle poll in every Pi process.
-  if (!db.prepare(`SELECT 1 FROM hook_runs WHERE (state='pending' AND action='notify') OR lease_until<=? LIMIT 1`).get(Date.now())) return;
+  if (!db.prepare(`SELECT 1 FROM hook_runs WHERE (state='pending' AND action=? AND available_at<=?) OR lease_until<=? LIMIT 1`)
+    .get(action, Date.now(), Date.now())) return;
   return transaction(db, () => {
     const now = Date.now();
     recover(store, now);
+    if (action === 'command' && db.prepare(`SELECT 1 FROM hook_runs WHERE action='command' AND state IN ('leased','running')`).get()) return;
     const token = randomUUID();
     const row = db.prepare(`UPDATE hook_runs SET owner=?, lease_token=?, state='leased', lease_until=?, updated_at=?, attempts=attempts+1
-      WHERE id=(SELECT id FROM hook_runs WHERE action='notify' AND state='pending' ORDER BY id LIMIT 1) RETURNING id`)
-      .get(store.runtimeId!, token, now + leaseMs, now);
+      WHERE id=(SELECT id FROM hook_runs WHERE action=? AND state='pending' AND available_at<=? ORDER BY id LIMIT 1) RETURNING id`)
+      .get(store.runtimeId!, token, now + leaseMs, now, action, now);
     return row ? { id: Number(row.id), token } : undefined;
   });
 }
@@ -74,13 +81,15 @@ function owned(store: Store, lease: Lease, state: State, now: number) {
   return row as unknown as Job;
 }
 
-export function startNotification(store: Store, lease: Lease) {
+export function startNotification(store: Store, lease: Lease) { return start(store, lease, 'notify'); }
+
+function start(store: Store, lease: Lease, action: string) {
   return transaction(store.db, () => {
     const now = Date.now();
     const job = owned(store, lease, 'leased', now);
     const active = store.db.prepare('SELECT 1 FROM projects WHERE id=? AND archived_at IS NULL').get(job.projectid);
     const rule = rulesFor(store, job.projectid).find(r => r.id === job.hook_id);
-    if (!active || !rule || signature(rule) !== job.signature) {
+    if (!active || !rule || rule.action.type !== action || job.action !== action || signature(rule) !== job.signature) {
       transition(store, job, 'canceled', 'Project or rule disabled or changed', now);
       return;
     }
@@ -89,7 +98,7 @@ export function startNotification(store: Store, lease: Lease) {
     const status = event.changes.status;
     const change = status ? `${status.from} → ${status.to}` : event.type.slice(7);
     const message = `Places · ${rule.id} · ${event.task!.key} · ${change}`.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
-    return { message, idempotencyKey: `places:${event.id}:${rule.id}` };
+    return { message, rule, event, idempotencyKey: `places:${event.id}:${rule.id}` };
   });
 }
 
@@ -114,4 +123,39 @@ export function deliverNext(store: Store, notify: (message: string) => void) {
     return;
   }
   finishNotification(store, lease, true);
+}
+
+export async function deliverCommand(store: Store, shutdown: AbortSignal) {
+  if (shutdown.aborted) return;
+  const lease = reserve(store, 'command');
+  if (!lease) return;
+  const delivery = start(store, lease, 'command');
+  if (!delivery || delivery.rule.action.type !== 'command') return;
+  const { event, idempotencyKey } = delivery;
+  const action = delivery.rule.action;
+  const stop = new AbortController();
+  const watch = setInterval(() => {
+    try {
+      const job = owned(store, lease, 'running', Date.now());
+      if (job.cancel_requested || !rulesFor(store, job.projectid).some(r => signature(r) === job.signature)) stop.abort();
+    } catch { stop.abort(); }
+  }, 200);
+  let result;
+  try {
+    result = await runCommand(store.home, action, event, idempotencyKey, AbortSignal.any([shutdown, stop.signal]));
+  } finally { clearInterval(watch); }
+  transaction(store.db, () => {
+    const now = Date.now();
+    const job = owned(store, lease, 'running', now);
+    if (result === 'completed') transition(store, job, 'completed', null, now);
+    else if (result === 'canceled' || job.cancel_requested) transition(store, job, 'canceled', 'Stopped; check for partial effects', now);
+    else {
+      transition(store, job, 'failed', result, now);
+      if (job.attempts <= (action.retries ?? 0)) {
+        const due = now + 1000 * 2 ** (job.attempts - 1);
+        transition(store, { ...job, state: 'failed' }, 'pending', `Retry scheduled: ${result}`, now);
+        store.db.prepare('UPDATE hook_runs SET available_at=? WHERE id=?').run(due, job.id);
+      }
+    }
+  });
 }

@@ -1,5 +1,5 @@
 import type { WorkflowConfig } from '../config.ts';
-import { notificationRule } from '../rules.ts';
+import { notificationRule, parseRule, setTrust, trusted } from '../rules.ts';
 import type { Store } from '../database.ts';
 import type { Origin } from '../core.ts';
 import { emptyStatus, saveSettings, statusCount, type Settings } from '../settings.ts';
@@ -71,7 +71,29 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
   if (project) {
     const hooks = c.hooks ?? [];
     for (const hook of hooks) {
-      if (!notificationRule({ ...hook, enabled: true })) continue;
+      const rule = parseRule({ ...hook, enabled: true });
+      if (!rule) {
+        rows.push({ text: `Invalid hook · ${hook.id ?? '(missing ID)'} · ignored` });
+        continue;
+      }
+      if (rule.action.type !== 'notify') {
+        const approved = trusted(store, project.id, rule);
+        const preview = JSON.stringify(rule, null, 2).replace(/[^\x20-\x7e\n]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+        const change = () => {
+          setTrust(store, project.id, rule, !approved);
+          ui.saved(approved ? 'Trust revoked' : 'Definition approved');
+        };
+        rows.push({ text: `${rule.action.type} · ${rule.id} · ${hook.enabled === true ? 'on' : 'off'} · ${approved ? 'trusted' : 'needs approval'}`,
+          open: () => approved ? ui.confirm(`Revoke trust for ${rule.id}?`, change) : hook.enabled !== true ?
+            ui.saved('Enable the rule in project JSON before reviewing it') :
+            ui.form(form('Review command · runs as you', [['Definition', preview, { multiline: true }], ['Type TRUST to approve']],
+              ([definition, answer]) => {
+                if (definition !== preview || answer !== 'TRUST') throw new Error('Leave the definition unchanged and type TRUST');
+                change();
+              })),
+        });
+        continue;
+      }
       rows.push({ text: `Notify · ${hook.id} · ${hook.enabled === true ? 'on' : 'off'}`,
         open: () => ui.confirm(`Turn ${hook.id} ${hook.enabled === true ? 'off' : 'on'}?`, () =>
           save({ ...c, hooks: hooks.map(h => h === hook ? { ...h, enabled: h.enabled !== true } : h) })),

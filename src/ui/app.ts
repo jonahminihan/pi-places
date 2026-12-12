@@ -95,9 +95,10 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
           const project = active;
           rows = jobHistory(store, project.id).map(j => {
             const state = String(j.state);
-            const action = ['failed','ambiguous'].includes(state) ? 'retry' : ['pending','leased'].includes(state) ? 'cancel' : undefined;
+            const action = ['failed','ambiguous'].includes(state) ? 'retry' :
+              ['pending','leased'].includes(state) || (state === 'running' && j.action === 'command') ? 'cancel' : undefined;
             return {
-              text: `#${j.id} ${state} · ${j.hook_id} · ${project.key}-${j.number} · attempts ${j.attempts}${j.outcome ? ` · ${j.outcome}` : ''}`,
+              text: `#${j.id} ${state} · ${j.action} · ${j.hook_id} · ${project.key}-${j.number} · attempts ${j.attempts}${j.outcome ? ` · ${j.outcome}` : ''}`,
               open: action && (() => confirm(action === 'retry' ? `Retry #${j.id}? This may duplicate a side effect.` : `Cancel job #${j.id}?`, () => {
                 controlJob(store, project.id, Number(j.id), action, origin);
                 saved(`Job #${j.id}: ${action} requested`);
@@ -128,7 +129,11 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
         const next = revision();
         if (next === seen) return;
         seen = next;
+        // A remote write can cause both a stale drop and a refresh in the
+        // same frame. Keep the rejection visible until the next user action.
+        const rejection = error;
         reload();
+        error ||= rejection;
       } catch (e) { error = String(e); }
       tui.requestRender();
     }, 600);

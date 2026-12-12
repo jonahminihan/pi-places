@@ -26,4 +26,8 @@ Run `npm run test:e2e` from the repository root. This opt-in smoke test uses rea
 
 Pass `startPi(t, { extension: absoluteEntryPath })` to load only the package under test. Wait for a Places-specific readiness marker before sending `/places`. `tests/e2e/board.test.mjs` tests card moves, canceled drops, reorder, multiline fields, comments, archive/restore, narrow layout, completed paging and reopening. A separate Node connection edits the Rex fixture's database while the board is open to verify refresh and stale edit/drop handling. Run just these cases with `node --test tests/e2e/board.test.mjs`. Pair frame checks with assertions against the temporary database. Use separate render tests for many dimensions and manual Rex checks for fonts, flicker and perceived responsiveness. Consider a separate PTY plus emulator backend only for environments without Rex.
 
+## Event delivery and command hooks
+
+`node --test tests/events.test.ts` covers rollback, cursor behavior, stale leases, ambiguous delivery, trust changes, retries, timeouts and cancellation. `node --test tests/e2e/events.test.mjs` shares **one temporary Places home** between three isolated Pi sessions. A test-only listener counts local and remote deliveries. The test approves the local Node example through Settings and checks that one JSON record lands under the temporary home. Neither test requires an external service or a model.
+
 References: [Rex agents](https://www.superlogical.com/rex/docs/automate/agent-skill), `rex skill show`, `rex block call --help`, `rex api describe com.superlogical.terminal.format`, `rex api describe com.superlogical.terminal.resize`.

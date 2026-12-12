@@ -57,7 +57,7 @@ export default function places(pi: ExtensionAPI) {
   }
   registerPlacesTools(pi, { selected, select, footer, runtimeId, poll: () => bridge?.poll() });
   pi.on('session_start', async (event, ctx) => {
-    bridge?.close();
+    await bridge?.close();
     bridge = await startBridge(runtimeId, {
       emit: payload => pi.events.emit(payload.type, payload),
       notify: ctx.mode === 'tui' ? message => ctx.ui.notify(message, 'info') : undefined,
@@ -65,7 +65,7 @@ export default function places(pi: ExtensionAPI) {
     });
     await refresh(event, ctx);
   });
-  pi.on('session_shutdown', () => { bridge?.close(); bridge = undefined; });
+  pi.on('session_shutdown', async () => { await bridge?.close(); bridge = undefined; });
   pi.on('session_tree', refresh);
   pi.registerCommand('places', {
     description: 'Open Places: board, projects, activity or settings',

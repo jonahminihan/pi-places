@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -39,6 +39,25 @@ test('three real Pi sessions observe one move each, one runtime handles the dura
     assert.equal(rows.length, 1);
     assert.equal(rows[0].state, 'completed');
     assert.equal(rows[0].attempts, 1);
+
+    const next = settings(store, projects(store)[0]);
+    saveSettings(store, next, { ...next.config, hooks: [{ id: 'local-demo', enabled: true, event: 'places:task.created',
+      action: { type: 'command', executable: process.execPath, args: [resolve('examples/record-event.mjs')] } }] });
+    first.send('/places settings');
+    first.key('enter');
+    await first.waitFor('project settings', s => s.includes('Project details'));
+    first.key(...Array(next.config.statuses.length + 6).fill('down'));
+    await first.waitFor('untrusted command', s => s.includes('› command · local-demo · on · needs approval'));
+    first.key('enter');
+    await first.waitFor('review', s => s.includes('Review command'));
+    first.key('tab');
+    first.send('TRUST');
+    first.key('ctrl+s');
+    await first.waitFor('approval', s => s.includes('Definition approved'));
+    createTask(store, 'RX', { name: 'Demo' }, origin);
+    await first.waitFor('command execution', () => store.db.prepare("SELECT state FROM hook_runs WHERE action='command'").get()?.state === 'completed');
+    const output = readFileSync(join(sharedHome, 'hooks', 'demo-events.jsonl'), 'utf8');
+    assert.equal(JSON.parse(output).task, 'RX-2');
   } finally {
     store.db.close();
     t.after(() => rmSync(sharedHome, { recursive: true, force: true, maxRetries: 8 }));

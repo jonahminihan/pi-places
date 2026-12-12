@@ -158,7 +158,7 @@ test('schema 1 upgrades in place without losing prior tickets, history, or numbe
     createProject(old, { name: 'Existing', key: 'PL' }, actor);
     createTask(old, 'PL', { name: 'Original' }, actor);
     // Remove the objects added after schema 1, leaving the original tables intact.
-    old.db.exec(`DROP TABLE hook_runs; ALTER TABLE events DROP COLUMN runtime_id;
+    old.db.exec(`DROP TABLE hook_trust; DROP TABLE hook_runs; ALTER TABLE events DROP COLUMN runtime_id;
       DROP TABLE comments; DROP TABLE dependencies; DROP TABLE claims;
       DROP INDEX task_history; ALTER TABLE projects DROP COLUMN version; PRAGMA user_version=1`);
   } finally { old.db.close(); }

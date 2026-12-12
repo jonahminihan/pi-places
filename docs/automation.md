@@ -38,6 +38,41 @@ Both switches must be explicitly true. Give rules unique IDs of 1–80 letters, 
 
 `from` and `to` match previous and new status **IDs**, not labels. `actor` and `source` are exact strings or arrays of alternatives. Sources include `ui`, `command` and `tool`; the latter is for agent tools. `ready` and property filters match the post-event snapshot. A property filter is a scalar or list of allowed scalar values for a top-level key. Omit `when` for an unrestricted match on the chosen event. Unknown filters and unsupported actions are not executed. Duplicate active IDs disable matching for the project.
 
+## Local command hooks
+
+A command runs with **your OS permissions**, not in a sandbox. Use a trusted executable and scripts in a directory that untrusted code cannot change. The definition fingerprint covers the rule (including filters, executable path, literal arguments and retry policy), **not the contents of referenced files**. Changing a script in place changes what runs. Never point an approved rule at a script from an untrusted checkout. Do not put credentials in arguments or config. Keep the Places database and home private: anyone with write access to the database can change trust records.
+
+1. In a test project, add this rule to the project `hooks` array. Replace both paths with full paths on your machine. `node -p process.execPath` prints the executable path; use doubled backslashes or forward slashes in Windows JSON. The [Node example](../examples/record-event.mjs) only appends the idempotency key, ticket key and event type to `hooks/demo-events.jsonl` under the Places home.
+
+```json
+{
+  "id": "record-review", "enabled": true,
+  "event": "places:task.status_changed", "when": { "to": "review" },
+  "action": {
+    "type": "command", "executable": "C:/Program Files/nodejs/node.exe",
+    "args": ["C:/path/to/places/examples/record-event.mjs"],
+    "timeoutMs": 10000, "retries": 0
+  }
+}
+```
+
+2. In project Settings, press `r` to refresh, then Enter on **command · record-review · on · needs approval**. Review the full JSON, including filters. Leave it unchanged, press Tab, type `TRUST` and save. This approves only this project and definition. A changed definition needs approval; restoring the exact approved definition restores eligibility. Enter on a trusted command to revoke it. Turn on global automation only after reviewing all projects.
+3. Move a ticket into review. Check Activity → `j` and the demo file. A command without approval queues nothing. Revoking approval before delivery cancels queued work when the worker checks it.
+
+To use [Windows PowerShell](../examples/record-event.ps1) instead, substitute the following action and review it again. Use an absolute `pwsh` executable path for PowerShell 7. Follow local script execution policies.
+
+```json
+{
+  "type": "command",
+  "executable": "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+  "args": ["-NoProfile", "-NonInteractive", "-File", "C:/path/to/places/examples/record-event.ps1"]
+}
+```
+
+**Process contract:** the executable must be absolute (on Windows, a drive-qualified `.exe`); `args` is a required array of literal strings. No shell or template expansion. Never evaluate ticket content as code. Stdin receives one UTF-8 [event envelope](events.md) plus newline, without the listener-specific `delivery` field. Working directory: `<PLACES_HOME>/hooks`. Places supplies `PLACES_EVENT_ID` and `PLACES_IDEMPOTENCY_KEY`, plus `SystemRoot`, `TEMP`, `TMP` and `TMPDIR` when available; do not rely on Pi's environment or PATH. Exit 0 means success. Stdout and stderr are discarded; only a generic outcome and exit status are recorded.
+
+One command at a time runs across the database, in an interactive Places instance. `timeoutMs` is 100–20000 (default 10000); `retries` is 0–3 (default 0), with 1, 2 and 4 second delays. A failure or timeout may occur **after** an effect. Keep retries off unless the receiver deduplicates by key; the demo scripts append and do not deduplicate. Activity → Jobs → Enter requests cancellation of a running command. Shutdown, timeout, disabling the rule or revoking approval also request termination. Termination targets the direct child, not descendants. Avoid launching detached work. Check for partial effects before retrying.
+
 ## Delivery and recovery
 
 - A committed mutation and its matching jobs share a transaction. A unique event/rule pair prevents duplicate jobs. Jobs store a definition fingerprint, not executable arguments. A worker rechecks the global switch, project, rule and fingerprint immediately before delivery. Disabled, missing or changed definitions cancel old work.

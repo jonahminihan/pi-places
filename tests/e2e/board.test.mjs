@@ -99,6 +99,8 @@ test('Kanban: external comments refresh live; stale edits and stale drops are re
     updateTask(store, 1, 2, { name: 'Newer edit' }, agent);
     pi.key('space');
     await see('Reload before retrying');
+    await new Promise(resolve => setTimeout(resolve, 750)); // cross a data_version refresh
+    assert.match(pi.screen(), /Reload before retrying/);
     assert.equal(getTask(store, 1).status, 'backlog');
     assert.equal(getTask(store, 1).name, 'Newer edit');
   } finally { store.db.close(); }

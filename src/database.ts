@@ -68,6 +68,13 @@ const migrations = [`
   ) STRICT;
   CREATE INDEX hook_queue ON hook_runs(state, id);
   CREATE INDEX hook_expiry ON hook_runs(lease_until) WHERE lease_until IS NOT NULL;
+`, `
+  ALTER TABLE hook_runs ADD COLUMN available_at INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE hook_runs ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE hook_trust (
+    projectid INTEGER NOT NULL REFERENCES projects(id), hook_id TEXT NOT NULL,
+    signature TEXT NOT NULL, approved_at INTEGER NOT NULL, PRIMARY KEY(projectid, hook_id)
+  ) STRICT;
 `];
 
 export type Store = { db: DatabaseSync; home: string; runtimeId?: string };

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createProject, createTask } from '../src/core.ts';
 import { openStore, transaction } from '../src/database.ts';
 import { type DeliveredEvent, eventCursor, latestEvent, readEvents } from '../src/events.ts';
-import { controlJob, deliverNext, finishNotification, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
+import { controlJob, deliverCommand, deliverNext, finishNotification, jobHistory, reserveNotification, startNotification } from '../src/jobs.ts';
 import { projects } from '../src/projects.ts';
-import { enqueueMatches, notificationRule } from '../src/rules.ts';
+import { enqueueMatches, notificationRule, parseRule, setTrust } from '../src/rules.ts';
 import { saveSettings, settings } from '../src/settings.ts';
 import { updateTask } from '../src/tickets.ts';
 
@@ -157,4 +157,65 @@ test('expired reservations can be reclaimed but interrupted delivery is ambiguou
   controlJob(b, 1, 1, 'cancel', actor);
   assert.throws(() => startNotification(a, lease), /lease/);
   assert.equal(jobs()[0].state, 'canceled');
+});
+
+async function commands(t: TestContext) {
+  const env = await setup(t);
+  const { a, project } = env;
+  env.enable();
+  const configure = (args: string[], timeoutMs = 5000, retries = 0) => {
+    const hook = { ...rule, action: { type: 'command', executable: process.execPath, args, timeoutMs, retries } };
+    const edit = settings(a, project);
+    saveSettings(a, edit, { ...edit.config, hooks: [hook] });
+    return parseRule(hook)!;
+  };
+  return { ...env, configure, signal: new AbortController().signal };
+}
+
+test('commands require exact trust, recheck queued definitions, and run the local example with JSON stdin', async t => {
+  const { a, b, configure, signal, jobs, create, move } = await commands(t);
+  const demo = resolve('examples/record-event.mjs');
+  const hook = configure([demo]);
+  assert.equal(parseRule({ ...hook, action: { type: 'command', executable: 'node', args: [] } }), undefined);
+  move(create());
+  assert.equal(jobs().length, 0);
+  setTrust(a, 1, hook, true);
+  move(create());
+  configure([demo, 'changed']);
+  move(create());
+  await deliverCommand(b, signal);
+  assert.deepEqual(jobs().map(j => j.state), ['canceled']);
+  configure([demo]);
+  move(create());
+  await deliverCommand(b, signal);
+  assert.equal(jobs()[1].state, 'completed');
+  assert.deepEqual(JSON.parse(readFileSync(join(a.home, 'hooks', 'demo-events.jsonl'), 'utf8')),
+    { key: `places:${jobs()[1].event_id}:ready`, task: 'PL-4', type: rule.event });
+  setTrust(a, 1, hook, false);
+  move(create());
+  assert.equal(jobs().length, 2);
+});
+
+test('command timeouts, bounded retry, concurrency and cross-session cancellation', async t => {
+  const { a, b, configure, signal, jobs, create, move } = await commands(t);
+  const args = ['-e', 'process.stdin.resume();setTimeout(()=>{},30000)'];
+  setTrust(a, 1, configure(args, 100, 1), true);
+  move(create());
+  await deliverCommand(a, signal);
+  assert.equal(jobs()[0].state, 'pending');
+  assert.match(String(jobs()[0].outcome), /timed out/);
+  await deliverCommand(b, signal);
+  assert.equal(jobs()[0].attempts, 1);
+  a.db.exec('UPDATE hook_runs SET available_at=0');
+  await deliverCommand(b, signal);
+  assert.equal(jobs()[0].state, 'failed');
+  setTrust(a, 1, configure(args), true);
+  move(create()); move(create());
+  const running = deliverCommand(a, signal);
+  await deliverCommand(b, signal);
+  assert.deepEqual(jobs().map(j => j.state), ['failed','running','pending']);
+  controlJob(b, 1, 2, 'cancel', actor);
+  await running;
+  assert.equal(jobs()[1].state, 'canceled');
+  assert.equal(jobs()[2].state, 'pending');
 });
