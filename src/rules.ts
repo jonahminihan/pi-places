@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { validAgent, type AgentAction } from './agent.ts';
 import { resolvePrompt, type PromptAction } from './prompt.ts';
 import { destination } from './webhook.ts';
 import type { Store } from './database.ts';
@@ -14,7 +15,7 @@ type Scalar = string | number | boolean | null;
 export type CommandAction = { type: 'command'; executable: string; args: string[]; timeoutMs?: number; retries?: number };
 export type WebhookAction = { type: 'webhook'; url: string; bearerEnv?: string; timeoutMs?: number; retries?: number };
 export type Rule = {
-  id: string; enabled: true; event: string; action: { type: 'notify' } | CommandAction | WebhookAction | PromptAction;
+  id: string; enabled: true; event: string; action: { type: 'notify' } | CommandAction | WebhookAction | PromptAction | AgentAction;
   when?: { from?: Choice; to?: Choice; actor?: Choice; source?: Choice; ready?: boolean;
     properties?: Record<string, Scalar | Scalar[]> };
 };
@@ -23,6 +24,7 @@ const only = (v: Record<string, unknown>, keys: string[]) => Object.keys(v).ever
 const choices = (v: unknown) => Array.isArray(v) ? v : [v];
 
 function validAction(a: Record<string, unknown>) {
+  if (a.type === 'agent') return validAgent(a);
   if (a.type === 'notify') return only(a, ['type']);
   const bound = (v: unknown, min: number, max: number) => v === undefined ||
     (typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max);

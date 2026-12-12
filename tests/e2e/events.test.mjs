@@ -121,5 +121,22 @@ test('webhook requires Settings approval before Pi can deliver to the loopback e
     await pi.waitFor('revoked', s => s.includes('Trust revoked'));
     assert.equal(store.db.prepare("SELECT count(*) AS n FROM hook_trust WHERE hook_id='review'").get().n, 0);
     assert.equal(store.db.prepare("SELECT count(*) AS n FROM hook_runs WHERE action='prompt'").get().n, 0);
+
+    // Only an unready ticket: the agent must stop at the claim gate, before SDK startup.
+    const agent = settings(store, projects(store)[0]);
+    saveSettings(store, agent, { ...agent.config, hooks: [{ id: 'offline', enabled: true, event: 'places:task.created',
+      action: { type: 'agent', role: 'available', provider: 'offline', model: 'unavailable', tools: [],
+        maxTurns: 1, timeoutMs: 1000, instruction: 'Test only' } }] });
+    pi.key('r');
+    await pi.waitFor('agent approval row', s => s.includes('› agent · offline · on · needs approval'));
+    pi.key('enter');
+    await pi.waitFor('agent cost warning', s => s.includes('Background agent · spends tokens and may edit files'));
+    pi.key('tab');
+    pi.send('TRUST');
+    pi.key('ctrl+s');
+    await pi.waitFor('agent trusted', s => s.includes('agent · offline · on · trusted'));
+    createTask(store, 'WH', { name: 'Unready', ready: false, status: 'todo' }, actor);
+    await pi.waitFor('agent claim gate', () => store.db.prepare("SELECT state FROM hook_runs WHERE action='agent'").get()?.state === 'canceled');
+    assert.equal(store.db.prepare('SELECT count(*) AS n FROM claims').get().n, 0);
   } finally { store.db.close(); }
 });

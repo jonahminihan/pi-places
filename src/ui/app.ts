@@ -96,7 +96,7 @@ export async function showPlaces(ctx: ExtensionContext, store: Store, initialPag
           rows = jobHistory(store, project.id).map(j => {
             const state = String(j.state);
             const action = ['failed','ambiguous'].includes(state) ? 'retry' :
-              ['pending','leased'].includes(state) || (state === 'running' && (j.action === 'command' || j.action === 'webhook')) ? 'cancel' : undefined;
+              ['pending','leased'].includes(state) || (state === 'running' && (j.action === 'command' || j.action === 'webhook' || j.action === 'agent')) ? 'cancel' : undefined;
             return {
               text: `#${j.id} ${state} · ${j.action} · ${j.hook_id} · ${project.key}-${j.number} · attempts ${j.attempts}${j.outcome ? ` · ${j.outcome}` : ''}`,
               open: action && (() => confirm(action === 'retry' ? `Retry #${j.id}? This may duplicate a side effect.` : `Cancel job #${j.id}?`, () => {

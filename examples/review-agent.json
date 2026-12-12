@@ -1,0 +1,16 @@
+{
+  "id": "independent-review",
+  "enabled": false,
+  "event": "places:task.status_changed",
+  "when": { "to": "review", "ready": true, "source": "ui" },
+  "action": {
+    "type": "agent",
+    "role": "review",
+    "provider": "anthropic",
+    "model": "claude-sonnet-4-6",
+    "instruction": "Review the ticket description for missing acceptance criteria. Report gaps and propose three manual checks. You have no source code access; do not claim to have tested the implementation.",
+    "tools": [],
+    "maxTurns": 1,
+    "timeoutMs": 120000
+  }
+}

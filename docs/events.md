@@ -52,7 +52,10 @@ Prefix each name with `places:`. Subscribe to exact names; there is no wildcard.
 | `comment.` | `created` |
 | `dependency.` | `added`, `removed` |
 | `claim.` | `acquired`, `heartbeat`, `released`, `expired` |
+| `agent.` | `started`, `progress`, `completed`, `failed`, `canceled`, `ambiguous` |
 | `hook.` | `started`, `completed`, `failed`, `canceled`, `ambiguous`, `retry_requested` |
+
+Background agents emit `agent.started` after claiming a ticket. `agent.progress` carries `jobId`, `turns` and `tools`; terminal events carry the job ID, hook ID, action, attempt, state and brief outcome. A canceled or failed job may not have reached startup. The ticket thread receives the agent's public report as a separate comment, not part of the hook outcome. These events reference the triggering event via `parentEventId`.
 
 `places:project.selected` is **session-local only**, not persisted to the shared event log. Its payload is `{version, runtimeId, sessionId, projectId, delivery:'local'}`. Null project ID clears the explicit selection. `project.config_changed` reports changed section names from a project Settings save, not credentials or raw hook definitions. Direct edits to JSON files and global defaults do not generate this event.
 

@@ -109,6 +109,42 @@ Use exactly one of `text` or `template`. Templates are regular UTF-8 files in th
 
 Both the runtime ID and session ID must match the originating edit. A different Pi process cannot pick up the prompt, even when it opens the same project or resumes the same conversation. If no model is selected the job fails. If the original runtime disappears, a live interactive worker marks the pending job failed after 60 seconds; if all are closed this check waits until Pi runs again. No automatic retry or rerouting occurs. A manual retry is still pinned to the original IDs. If the original process is gone, inspect the ticket and start a new turn yourself instead.
 
+## Independent background Pi agents
+
+**An approved agent can spend tokens, send ticket and file data to its configured provider, publish comments and optionally replace a file.** This is opt-in per exact definition and project. Check the provider, workspace, file list, instructions and filters before approving. Only use trusted workspaces and Pi installations. Do not include secrets in tickets or approved files. The final report is model-generated and can quote input data.
+
+### Start with a ticket-only review
+
+1. Copy the disabled [review-agent.json](../examples/review-agent.json) object into a test project's `hooks` array. Set `provider` and `model` to exact IDs configured in Pi, choose the project's actual review status ID for `when.to`, and check that `workflow.review` points to that status. `tools: []` needs no workspace, even for a directory-free project.
+2. Set the rule's `enabled` to `true`. Refresh project Settings with `r`, open **agent · independent-review**, review the definition, Tab, type `TRUST` and save. Enable global automation only after reviewing other projects. Changing the rule requires a fresh approval. Revoke with Enter on the trusted rule.
+3. Mark a test ticket ready **before** moving it into review in the board. Its dependencies must be complete, it must not be explicitly blocked, and any previous worker must have released its claim. This example matches only UI status transitions, not creation, readiness changes or tool moves.
+4. Check the ticket comments and Activity → `j`. The agent works independently of the current conversation. Its report is a suggestion, not approval of a change. It releases ownership and leaves status, readiness and explicit blockers alone. A person can then accept, revise or reject the result.
+
+### Policy and filesystem access
+
+`role` is `available`, `working` or `review`. It is a **claim gate** evaluated against the configured workflow, not a status update. The agent receives the approved instruction and ticket key, name, description and status. It does not inherit the interactive chat, Pi tools, shell, MCP, project instructions, extensions, skills or prompt templates. The provider and model are required; there is no fallback to the interactive model. Any interactive Places process sharing the database may host the job using its Pi model configuration and credentials. Use consistent trusted provider settings across those processes.
+
+For filesystem work, replace `tools: []` with these fields **inside the action**, using the exact canonical absolute path to your own workspace. The project directory is never inferred:
+
+```json
+{
+  "workspace": "C:\\dev\\example-review",
+  "files": ["src/example.ts", "README.md"],
+  "tools": ["read"]
+}
+```
+
+- `[]`: ticket only; omit `workspace` and `files`. `["read"]`: read approved snapshots only. `["read", "edit"]`: also stage a full replacement of **one** approved file. All listed files become eligible for editing. No directory enumeration, file creation, shell, arbitrary paths or automatic Git operations.
+- Use 1–20 existing single-link UTF-8 text files, each at most 64 KiB. Give exact relative names with `/` separators, no hidden components, traversal or symlinks. The runner checks the original content again before applying a staged edit. The replacement uses a temporary file and rename. Do not race other writers: these checks are not an OS sandbox or a filesystem transaction with SQLite. Inspect the working tree after a crash or ambiguous outcome.
+- **Worktrees:** for code edits, prefer an explicitly prepared, dedicated Git worktree on a separate branch. This isolates uncommitted changes from your normal checkout, but not credentials, Git metadata or untrusted code. Automatic worktree creation/cleanup and parallel agents are deliberately deferred. The queue allows one background agent at a time per Places database; it does not coordinate other databases, manual editors or command hooks.
+
+### Limits, progress and interruption
+
+- Required `maxTurns` (1–50) limits model stream requests per run, not tokens or money. `timeoutMs` (1000–3600000) bounds elapsed time. SDK retries and compaction are off. A bulk change can enqueue multiple paid jobs. There is no project-wide spend cap. Start with a single test ticket.
+- An agent starts only against the triggering ticket version. Ineligible or stale jobs are canceled, not automatically retried when a dependency clears. The worker renews its job and claim about every 10 seconds on 30-second leases. It posts a start comment, turn/tool counts roughly every five minutes while running, and a final summary or failure notice on active tickets. Reports are capped at 4000 characters. Raw provider exceptions and claim tokens are excluded from activity.
+- Enter on a running job in Activity → Jobs to request cancellation. Shutdown, lost ownership, dependency changes that block work, ticket edits or revoked approval also stop work. Uncommitted edits are discarded. A request already sent may still incur charges. Interrupted jobs with expired leases become ambiguous; the next worker releases only that attempt's claim. Check the ticket and workspace before a manual retry.
+- **SDK vs CLI:** the SDK supplies an independent in-memory session per job, a fixed tool list and direct cancellation. CLI subprocesses provide a separate process but would need extra coordination to stage and validate edits. Places uses the SDK in the hosting Pi process, not an OS sandbox, daemon or persistent session. Closing all Pi instances stops execution until another eligible runtime starts.
+
 ## HTTP webhooks
 
 A webhook sends the **full event** to one approved destination. This can include ticket descriptions, properties, actor and session IDs, and both previous and current values. Use a test project with synthetic data first. Review the destination, matching criteria and data policy before approval. Never put tokens in a URL, ticket or rule.

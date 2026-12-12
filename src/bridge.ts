@@ -3,13 +3,15 @@ import { join } from 'node:path';
 import { placesHome } from './config.ts';
 import { openStore, type Store } from './database.ts';
 import { eventCursor, type DeliveredEvent } from './events.ts';
+import type { AgentRunner } from './agent.ts';
 import type { PromptTarget } from './prompt.ts';
-import { deliverAction, deliverNext, deliverPrompt } from './jobs.ts';
+import { deliverAction, deliverAgent, deliverNext, deliverPrompt } from './jobs.ts';
 
 interface BridgeOptions {
   emit: (event: DeliveredEvent) => void;
   notify?: (message: string) => void;
   prompt?: PromptTarget;
+  agent?: AgentRunner;
   report: (error: unknown) => void;
 }
 
@@ -42,6 +44,8 @@ export async function startBridge(runtimeId: string, options: BridgeOptions) {
       if (options.prompt) deliverPrompt(store, options.prompt);
       if (options.notify) {
         deliverNext(store, options.notify);
+        if (options.agent && !running.has('agent')) running.set('agent', deliverAgent(store, shutdown.signal, options.agent)
+          .catch(options.report).finally(() => { running.delete('agent'); }));
         for (const kind of ['command','webhook'] as const) {
           if (!running.has(kind)) running.set(kind, deliverAction(store, kind, shutdown.signal)
             .catch(options.report).finally(() => { running.delete(kind); }));

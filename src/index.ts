@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { runAgent } from './agent-sdk.ts';
 import { startBridge } from './bridge.ts';
 import { registerPlacesTools } from './tools.ts';
 import { existsSync } from 'node:fs';
@@ -61,6 +62,7 @@ export default function places(pi: ExtensionAPI) {
     bridge = await startBridge(runtimeId, {
       emit: payload => pi.events.emit(payload.type, payload),
       notify: ctx.mode === 'tui' ? message => ctx.ui.notify(message, 'info') : undefined,
+      agent: ctx.mode === 'tui' ? runAgent : undefined,
       prompt: ctx.mode === 'tui' ? {
         sessionId: () => ctx.sessionManager.getSessionId(),
         hasModel: () => !!ctx.model,

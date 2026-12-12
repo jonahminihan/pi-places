@@ -78,7 +78,8 @@ export function settingsRows(store: Store, edit: Settings, origin: Origin, ui: {
       }
       if (rule.action.type !== 'notify') {
         const approved = trusted(store, project.id, rule);
-        const warning = rule.action.type === 'prompt' ? 'Review prompt · may spend tokens and run tools' :
+        const warning = rule.action.type === 'agent' ? 'Background agent · spends tokens and may edit files' :
+          rule.action.type === 'prompt' ? 'Review prompt · may spend tokens and run tools' :
           rule.action.type === 'webhook' ? 'Review webhook · sends full event data' : 'Review command · runs as you';
         const preview = JSON.stringify(rule, null, 2).replace(/[^\x20-\x7e\n]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
         const change = () => {

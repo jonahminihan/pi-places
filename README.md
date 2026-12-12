@@ -1,6 +1,6 @@
 # Places
 
-A local-first Pi package for projects and tickets. `/places` opens Projects, Board, Activity and Settings in one keyboard-driven interface. Board is an interactive Kanban view. Manage tickets in conversation using 11 Pi tools and five skills. Subscribe to [live events](docs/events.md) or set up [opt-in automation](docs/automation.md).
+A local-first Pi package for projects and tickets. `/places` opens Projects, Board, Activity and Settings in one keyboard-driven interface. Board is an interactive Kanban view. Manage tickets in conversation using 11 Pi tools and five skills. Subscribe to [live events](docs/events.md) or set up [opt-in automation](docs/automation.md): notifications, local commands, webhooks, current-session prompts and [independent background Pi agents](docs/automation.md#independent-background-pi-agents).
 
 ## Try it without installing
 

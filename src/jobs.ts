@@ -1,3 +1,7 @@
+import { agentFiles, type AgentRunner } from './agent.ts';
+import { assertClaim, changeClaim, claimNext } from './claims.ts';
+import { dependencies } from './dependencies.ts';
+import { activeTask, addComment } from './tickets.ts';
 import { randomUUID } from 'node:crypto';
 import { recordEvent, type Origin } from './core.ts';
 import { transaction, type Store } from './database.ts';
@@ -31,10 +35,14 @@ export function controlJob(store: Store, projectId: number, id: number, action: 
       transition(store, job, 'pending', 'Manual retry requested', Date.now(), origin);
     } else if (action === 'cancel' && ['pending','leased'].includes(job.state)) {
       transition(store, job, 'canceled', 'Canceled by user', Date.now(), origin);
-    } else if (action === 'cancel' && job.state === 'running' && ['command','webhook'].includes(job.action)) {
+    } else if (action === 'cancel' && job.state === 'running' && ['command','webhook','agent'].includes(job.action)) {
       store.db.prepare("UPDATE hook_runs SET cancel_requested=1,outcome='Stopping delivery' WHERE id=?").run(id);
     } else throw new Error('Job state changed; refresh before retrying');
   });
+}
+
+function agentOrigin(job: Job): Origin {
+  return { actor: `Agent ${job.hook_id} #${job.id}`, source: 'agent', sessionId: `agent:${job.id}:${job.attempts}`, parentEventId: job.event_id };
 }
 
 function transition(store: Store, job: Job, state: State, outcome: string | null, now: number, origin?: Origin) {
@@ -43,6 +51,16 @@ function transition(store: Store, job: Job, state: State, outcome: string | null
     lease_token=CASE WHEN ? THEN lease_token ELSE NULL END WHERE id=?`)
     .run(state, now, outcome, running ? now + leaseMs : null, Number(running), job.id);
   const summary = { jobId: job.id, hookId: job.hook_id, action: job.action, attempt: job.attempts };
+  if (job.action === 'agent' && state !== 'pending') {
+    const agent = agentOrigin(job);
+    if (!running) {
+      // Fence cleanup by attempt, including crash recovery and archived projects.
+      const claim = store.db.prepare(`DELETE FROM claims WHERE taskid=? AND owner=? AND session_id=?
+        RETURNING taskid,owner,session_id,claimed_at,heartbeat_at,expires_at`).get(job.taskid, agent.actor, agent.sessionId!);
+      if (claim) recordEvent(store, agent, job.projectid, job.taskid, 'places:claim.released', claim, null);
+    }
+    recordEvent(store, agent, job.projectid, job.taskid, `places:agent.${running ? 'started' : state}`, null, { ...summary, state, outcome });
+  }
   recordEvent(store, { actor: 'Places', source: 'hook', ...origin, parentEventId: job.event_id }, job.projectid, job.taskid,
     `places:hook.${running ? 'started' : state === 'pending' ? 'retry_requested' : state}`, { ...summary, state: job.state }, { ...summary, state, outcome });
 }
@@ -58,7 +76,7 @@ function recover(store: Store, now: number) {
 
 export function reserveNotification(store: Store) { return reserve(store, 'notify'); }
 
-function reserve(store: Store, action: 'notify' | 'command' | 'webhook'): Lease | undefined {
+function reserve(store: Store, action: 'notify' | 'command' | 'webhook' | 'agent'): Lease | undefined {
   if (!store.runtimeId) throw new Error('A worker runtime ID is required');
   const { db } = store;
   // Avoid taking a writer lock on every idle poll in every Pi process.
@@ -96,7 +114,14 @@ function start(store: Store, lease: Lease, action: string) {
       return;
     }
     const [event] = readEvents(store, job.event_id - 1, 1);
-    transition(store, job, 'running', null, now);
+    if (rule.action.type === 'agent') {
+      const current = store.db.prepare('SELECT version FROM tasks WHERE id=?').get(job.taskid);
+      if (current?.version !== event.changes.after?.version) {
+        transition(store, job, 'canceled', 'Ticket changed since triggering event', now);
+        return;
+      }
+    }
+    if (action !== 'agent') transition(store, job, 'running', null, now);
     const status = event.changes.status;
     const change = status ? `${status.from} → ${status.to}` : event.type.slice(7);
     const message = `Places · ${rule.id} · ${event.task!.key} · ${change}`.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
@@ -165,6 +190,100 @@ export function deliverPrompt(store: Store, target: PromptTarget) {
     const now = Date.now();
     transition(store, owned(store, claim.lease, 'running', now), failure ? 'failed' : 'completed',
       failure ?? 'Submitted to Pi; model outcome not tracked', now);
+  });
+}
+
+export async function deliverAgent(store: Store, shutdown: AbortSignal, run: AgentRunner) {
+  if (shutdown.aborted) return;
+  const lease = reserve(store, 'agent');
+  if (!lease) return;
+  const work = transaction(store.db, () => {
+    const delivery = start(store, lease, 'agent');
+    if (delivery?.rule.action.type !== 'agent') return;
+    const action = delivery.rule.action;
+    const job = owned(store, lease, 'leased', Date.now());
+    const origin = agentOrigin(job);
+    let claim;
+    try {
+      claim = claimNext(store, delivery.event.project.key, origin, { taskId: job.taskid, role: action.role, leaseMs });
+    } catch {
+      transition(store, job, 'failed', 'Could not claim; check project workflow role', Date.now());
+      return;
+    }
+    if (!claim) {
+      transition(store, job, 'canceled', 'Unavailable, blocked, not ready or already claimed', Date.now());
+      return;
+    }
+    transition(store, job, 'running', null, Date.now());
+    addComment(store, job.taskid, `Started ${action.role} work · ${action.provider}/${action.model}.`, origin);
+    return { claim, action, origin };
+  });
+  if (!work) return;
+  const { claim, action, origin } = work;
+  const id = claim.task.id;
+  const stop = new AbortController();
+  const timeout = AbortSignal.timeout(action.timeoutMs);
+  const signal = AbortSignal.any([shutdown, stop.signal, timeout]);
+  let turns = 0, tools = 0, lastUpdate = Date.now(), heartbeat = lastUpdate;
+  const valid = (job: Job) => {
+    if (job.cancel_requested || !rulesFor(store, job.projectid).some(r => r.id === job.hook_id && signature(r) === job.signature)) return false;
+    try {
+      assertClaim(store, id, claim.token, origin);
+      return activeTask(store, id).version === claim.task.version && !dependencies(store, id).effectivelyBlocked;
+    } catch { return false; }
+  };
+  const watch = setInterval(() => {
+    try {
+      const now = Date.now();
+      const job = owned(store, lease, 'running', now);
+      if (!valid(job)) return stop.abort();
+      if (now - heartbeat < 10000) return;
+      transaction(store.db, () => {
+        owned(store, lease, 'running', Date.now());
+        changeClaim(store, id, claim.token, 'heartbeat', origin, leaseMs);
+        store.db.prepare('UPDATE hook_runs SET lease_until=?,updated_at=? WHERE id=?').run(now + leaseMs, now, job.id);
+        heartbeat = now;
+        if (now - lastUpdate >= 300000) {
+          const progress = { jobId: job.id, turns, tools };
+          addComment(store, id, `Still working: ${turns} turns finished, ${tools} tool calls started.`, origin);
+          recordEvent(store, origin, job.projectid, id, 'places:agent.progress', null, progress);
+          lastUpdate = now;
+        }
+      });
+    } catch { stop.abort(); }
+  }, 400);
+  let report = '', files: ReturnType<typeof agentFiles> | undefined;
+  try {
+    files = agentFiles(action);
+    signal.throwIfAborted();
+    if (!valid(owned(store, lease, 'running', Date.now()))) stop.abort();
+    signal.throwIfAborted();
+    const interrupted = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error('Stopped')), { once: true }));
+    const result = await Promise.race([interrupted, run({ action, task: claim.task, signal, files,
+      progress: (n, count) => { turns = n; tools = count; } })]);
+    report = result.replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, ' ').trim().slice(0, 4000);
+  } catch { /* No raw provider exceptions or paths in history. */ }
+  finally { clearInterval(watch); }
+  transaction(store.db, () => {
+    const now = Date.now();
+    const job = owned(store, lease, 'running', now);
+    const permitted = valid(job);
+    let state: State = 'failed';
+    let outcome = 'Agent failed; check model, policy and workspace';
+    if (!permitted || shutdown.aborted || stop.signal.aborted) {
+      state = 'canceled'; outcome = 'Stopped or ticket/approval changed';
+    } else if (timeout.aborted) outcome = 'Agent timed out';
+    else if (report && files) {
+      try {
+        const file = files.commit();
+        outcome = file ? `Updated ${file}` : 'No file changes';
+        state = 'completed';
+      } catch { outcome = 'File changed or could not be saved'; }
+    }
+    if (store.db.prepare(`SELECT 1 FROM tasks t JOIN projects p ON p.id=t.projectid WHERE t.id=? AND t.archived_at IS NULL AND p.archived_at IS NULL`).get(id)) {
+      addComment(store, id, `Agent ${state}: ${outcome}.` + (state === 'completed' ? `\n\n${report}` : ''), origin);
+    }
+    transition(store, job, state, outcome, now);
   });
 }
 
