@@ -20,7 +20,7 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 - [x] Tasks: ID, `projectid`, project-local number, name, Markdown description, `ready` (false by default), status ID, position, JSON object `properties`, version, timestamps and archive state. Track when a ticket entered its status separately from general edits. Index board and completion queries.
 - [x] Add explicit blocks independent of readiness and status, recording reasons, progress comments and durable block/unblock events. Skip explicitly or dependency-blocked tickets during claims. Verify the sources clear independently.
 - [x] Wire blocking/unblocking into the editor. Highlight blocked cards with a text badge and color, show reasons and unresolved dependencies in details, and support filtering.
-- [ ] Wire blocking/unblocking into agent tools and `places-work` (phase 4).
+- [x] Wire blocking/unblocking into agent tools and `places-work` (phase 4).
 - [x] Add persistent, attributed, timestamped Markdown comments for people and agents. Support listing and posting without replacing the ticket description.
 - [x] Add directed dependencies and reverse “blocks” links. Reject self-links, duplicates and cycles. Show unresolved blockers separately from readiness. Start with same-project links; do not silently resolve a dependency by archiving it.
 - [x] Implement ticket, comment and dependency services. Use optimistic versions for edits, gapped positions and transactional column rebalancing for moves. Return the current ticket on a version conflict.
@@ -58,13 +58,14 @@ This is the working checklist. Check an item only after verifying it. Keep unfin
 
 ## 4. Pi tools and skills
 
-- [ ] Expose structured tools for project discovery/selection/config inspection, ticket search/get/create/update/move/archive/restore/history, comments, dependencies and claims. Resolve project-scoped keys unambiguously. Paginate results. Never instruct skills to write SQL.
-- [ ] `places`: general natural-language project and ticket management without the UI.
-- [ ] `places-plan`: deduplicate, break requirements into tickets, add acceptance criteria and dependency links, and assess readiness.
-- [ ] `places-triage`: identify ambiguity, blockers and duplicates; ask for clarification before marking underspecified work ready.
-- [ ] `places-work`: discover workflow roles, claim eligible work, respect dependencies, implement, verify, update the ticket and release the claim. Post meaningful progress comments about **every five minutes** during long tasks, at the next available checkpoint after a blocking operation, and immediately on blockers. Avoid repetitive filler. Always finish with a summary of changes, verification, outstanding issues and next status, including on failure when possible. Skill guidance is not a guaranteed timer.
-- [ ] `places-review`: independently check requirements, changes and tests, comment with findings and route for rework or completion according to project roles.
-- [ ] Verify UI, tool and skill mutations produce identical business events. Test a project with entirely renamed statuses and competing agents.
+- [x] Expose [11 structured tools](docs/agents.md) for project discovery/selection/config inspection, ticket search/get/create/update/move/archive/restore/history, comments, dependencies and claims. Resolve project-scoped keys unambiguously. Paginate results. Never instruct skills to write SQL.
+- [x] `places`: general natural-language project and ticket management without the UI.
+- [x] `places-plan`: deduplicate, break requirements into tickets, add acceptance criteria and dependency links, and assess readiness.
+- [x] `places-triage`: identify ambiguity, blockers and duplicates; ask for clarification before marking underspecified work ready.
+- [x] `places-work`: discover workflow roles, claim eligible work, respect dependencies, implement, verify, update the ticket and release the claim. Post meaningful progress comments about **every five minutes** during long tasks, at the next available checkpoint after a blocking operation, and immediately on blockers. Avoid repetitive filler. Always finish with a summary of changes, verification, outstanding issues and next status, including on failure when possible. Skill guidance is not a guaranteed timer.
+- [x] `places-review`: independently check requirements, changes and tests, comment with findings and route for rework or completion according to project roles.
+- [x] Verify UI and tool status changes produce the same business event. Test competing claimants, custom workflow roles, guarded writes and independent review handoff. Verify real Pi discovery of all tools and skills in Rex.
+- [ ] With approval for model usage, run a live skill-driven workflow to evaluate model decisions, tool/event parity, progress cadence and final summaries. Offline tests verify tool mechanics, not model behavior.
 
 ## 5. Events and automation
 

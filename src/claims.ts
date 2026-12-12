@@ -19,12 +19,19 @@ export function currentClaim({ db }: Store, id: number) {
   return db.prepare(`SELECT ${publicFields} FROM claims WHERE taskid=? AND expires_at>?`).get(id, Date.now());
 }
 
-export function claimNext(store: Store, key: string, origin: Origin, options: { taskId?: number; leaseMs?: number } = {}) {
+export function claimNext(store: Store, key: string, origin: Origin, options: {
+  taskId?: number; leaseMs?: number; role?: 'available' | 'working' | 'review';
+} = {}) {
   const project = findProject(store, key);
-  const { workflow } = projectConfig(store.home, project.id, project.initial);
-  if (!workflow?.available?.length) throw new Error(`Configure workflow.available in ${project.key} first`);
   const { db } = store;
   return transaction(db, () => {
+    const { workflow } = projectConfig(store.home, project.id, project.initial);
+    const role = options.role ?? 'available';
+    if (role === 'working' && !options.taskId) throw new Error('Specify a ticket to resume working on');
+    const statuses = workflow?.[role];
+    if (!statuses?.length) throw new Error(`Configure workflow.${role} in ${project.key} first`);
+    const available = typeof statuses === 'string' ? [statuses] : statuses;
+    if (!workflow || available.some(status => workflow.completed.includes(status))) throw new Error('Cannot claim a completed status');
     const now = Date.now();
     const expiresAt = expiry(now, options.leaseMs ?? defaultLease);
     const expired = db.prepare(`DELETE FROM claims WHERE expires_at<=? AND taskid IN
@@ -39,7 +46,7 @@ export function claimNext(store: Store, key: string, origin: Origin, options: { 
         AND NOT EXISTS (SELECT 1 FROM claims c WHERE c.taskid=t.id) AND NOT ${unresolved}
       ORDER BY role.key, t.position, t.id LIMIT 1`).get({
       project: project.id, requested: options.taskId ?? null,
-      available: JSON.stringify(workflow.available), completed: JSON.stringify(workflow.completed ?? []),
+      available: JSON.stringify(available), completed: JSON.stringify(workflow.completed ?? []),
     });
     if (!row) return null;
     const id = Number(row.id);
@@ -52,14 +59,19 @@ export function claimNext(store: Store, key: string, origin: Origin, options: { 
   });
 }
 
+export function assertClaim(store: Store, id: number, token: string, origin: Origin, now = Date.now()) {
+  const claim = store.db.prepare(`SELECT ${publicFields} FROM claims WHERE taskid=? AND token=?
+    AND owner=? AND session_id IS ? AND expires_at>?`).get(id, token, origin.actor, origin.sessionId ?? null, now);
+  if (!claim) throw new Error('Claim expired or not owned by this worker');
+  return claim;
+}
+
 export function changeClaim(store: Store, id: number, token: string, action: 'heartbeat' | 'release',
   origin: Origin, leaseMs = defaultLease) {
   const { db } = store;
   return transaction(db, () => {
     const now = Date.now();
-    const before = db.prepare(`SELECT ${publicFields} FROM claims WHERE taskid=? AND token=?
-      AND owner=? AND session_id IS ? AND expires_at>?`).get(id, token, origin.actor, origin.sessionId ?? null, now);
-    if (!before) throw new Error('Claim expired or not owned by this worker');
+    const before = assertClaim(store, id, token, origin, now);
     const task = getTask(store, id);
     if (action === 'release') {
       db.prepare('DELETE FROM claims WHERE taskid=?').run(id);

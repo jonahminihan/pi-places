@@ -1,6 +1,6 @@
 # Places
 
-A local-first Pi package for projects and tickets. `/places` opens Projects, Board, Activity and Settings in one keyboard-driven interface. Board is an interactive Kanban view. Agent tools and automated workflows are still on the [roadmap](ROADMAP.md).
+A local-first Pi package for projects and tickets. `/places` opens Projects, Board, Activity and Settings in one keyboard-driven interface. Board is an interactive Kanban view. Manage tickets in conversation using 11 Pi tools and five skills. Automatic status-triggered workflows are still on the [roadmap](ROADMAP.md).
 
 ## Try it without installing
 
@@ -21,9 +21,23 @@ In Pi, enter one command at a time:
 /places
 ```
 
-The third command lists up to 20 newest tickets, including `PL-1 [backlog] Write the quick start`. In the final step, select Places demo with Enter. Use `/places list` to list projects without opening the UI. Project keys start with a letter and contain letters and digits. Names can contain spaces; don't add quotes. New tickets start unready. `/skill:places` provides command guidance, not agent-side ticket editing.
+The third command lists up to 20 newest tickets, including `PL-1 [backlog] Write the quick start`. In the final step, select Places demo with Enter. Use `/places list` to list projects without opening the UI. Project keys start with a letter and contain letters and digits. Names can contain spaces; don't add quotes. New tickets start unready.
 
 To install persistently, use `pi install C:\Users\jonah\dev\places` in a shell without the sandbox override, then start Pi or run `/reload`. Pi loads this checkout directly. After editing the package use `/reload` or restart Pi. `pi remove C:\Users\jonah\dev\places` unregisters the package without deleting the data.
+
+## Working with Pi agents
+
+Load the package directory so Pi can discover [the five skills and structured tools](docs/agents.md). For example:
+
+```text
+/skill:places Show blocked PL tickets and their prerequisites.
+/skill:places-plan Draft a plan for search without creating tickets yet.
+/skill:places-triage Identify unclear requirements in PL.
+/skill:places-work Claim and implement the next ready PL ticket.
+/skill:places-review Review PL-42 and report findings only.
+```
+
+Skills start model turns and can make real changes. `places-work` asks for progress comments at roughly five-minute checkpoints and a closing summary. This is not a timer. Moving a card does not yet launch a worker.
 
 ## Using the interface
 

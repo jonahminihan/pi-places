@@ -1,3 +1,4 @@
+import { registerPlacesTools } from './tools.ts';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { placesHome } from './config.ts';
@@ -44,6 +45,10 @@ export default function places(pi: ExtensionAPI) {
     try { footer(ctx, resolveProject(projects(store), ctx.cwd, selected(ctx))?.name); }
     finally { store.db.close(); }
   }
+  function select(ctx: ExtensionContext, id?: number) {
+    if (selected(ctx) !== id) pi.appendEntry(selection, id ?? null);
+  }
+  registerPlacesTools(pi, { selected, select, footer });
   pi.on('session_start', refresh);
   pi.on('session_tree', refresh);
   pi.registerCommand('places', {
@@ -55,11 +60,10 @@ export default function places(pi: ExtensionAPI) {
           const page = pages.find(p => p.toLowerCase() === args.trim().toLowerCase());
           if (!args.trim() || page) {
             if (ctx.mode !== 'tui') throw new Error('Use /places list outside the interactive terminal');
-            let explicit = selected(ctx);
+            const explicit = selected(ctx);
             const active = resolveProject(projects(store), ctx.cwd, explicit);
             await showPlaces(ctx, store, page ?? (active ? 'Board' : 'Projects'), explicit, (project, override) => {
-              if (explicit !== override) pi.appendEntry(selection, override ?? null);
-              explicit = override;
+              select(ctx, override);
               footer(ctx, project?.name);
             });
             return;

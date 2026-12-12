@@ -11,7 +11,7 @@ function rex(...args) {
 }
 
 // Start the installed Pi CLI directly, never an interactive shell or a user's pane.
-export function startPi(t, { extension, theme } = {}) {
+export function startPi(t, { extension, theme, probe } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'places-rex-'));
   let session;
   t.after(() => {
@@ -21,9 +21,9 @@ export function startPi(t, { extension, theme } = {}) {
   const launcher = process.env.PLACES_PI_LAUNCHER ?? join(homedir(), '.pi', 'agent', 'bin', 'pi-launcher.js');
   const created = JSON.parse(rex('new', '--json', '--shell=none', '--cwd', root,
     '--env', `PLACES_HOME=${join(root, 'places')}`, '--', process.execPath, launcher,
-    '--agent-dir', join(root, 'pi'), '--offline', '--no-session', '--no-tools', '--no-mcp',
+    '--agent-dir', join(root, 'pi'), '--offline', '--no-session', probe ? '--no-builtin-tools' : '--no-tools', '--no-mcp',
     '--no-extensions', '--no-skills', '--no-themes', '--no-context-files', '--no-prompt-templates',
-    ...(theme ? ['--use-theme', theme] : []), ...(extension ? ['-e', extension] : [])));
+    ...(theme ? ['--use-theme', theme] : []), ...(extension ? ['-e', extension] : []), ...(probe ? ['-e', probe] : [])));
   session = created.session_id;
   const block = created.initial_windows[0].block_ids[0];
   if (!session || !block) throw new Error('Missing Rex test session or block ID');
