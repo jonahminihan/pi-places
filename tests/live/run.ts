@@ -146,9 +146,8 @@ async function background(store: Store, cwd: string) {
 }
 
 if (import.meta.main) {
-  if (process.argv[2] !== '--confirm-subscription') throw new Error('Live tests consume ChatGPT quota. Run npm run test:live -- --confirm-subscription to opt in.');
   const trials = { prompts, background, skill };
-  const selected = process.argv.slice(3);
+  const selected = process.argv.slice(2);
   assert.ok(selected.every(name => Object.hasOwn(trials, name)), 'Choose prompts, background or skill');
   for (const [name, trial] of Object.entries(trials)) {
     if (selected.length && !selected.includes(name)) continue;

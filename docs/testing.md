@@ -40,14 +40,14 @@ Pass `startPi(t, { extension: absoluteEntryPath })` to load only the package und
 
 ## Live subscription trials
 
-`npm test`, `npm run check` and `npm run test:e2e` **never launch these trials**. The standalone entry point `tests/live/run.ts` is outside both test globs and refuses to run without confirmation. Type checking it does not execute it. Keep it out of default CI.
+`npm test`, `npm run check` and `npm run test:e2e` **never launch these trials**. Running `npm run test:live` directly consumes ChatGPT quota. The standalone entry point `tests/live/run.ts` is outside both test globs. Type checking it does not execute it. Keep it out of default CI.
 
 With explicit permission to spend ChatGPT quota, use Pi's OpenAI ChatGPT subscription login. The runner requires `openai/gpt-6-luna`, rejects `OPENAI_API_KEY` and registered provider overrides, and does not fall back to another model. A model listed by Pi is not necessarily available on your plan.
 
 ```powershell
 # All three trials, or select just one by name:
-npm run test:live -- --confirm-subscription
-npm run test:live -- --confirm-subscription skill
+npm run test:live
+npm run test:live -- skill
 ```
 
 Each invocation starts a **new** budget. The full run allows up to 26 SDK model streams, with retries and compaction disabled. Individual limits:
